@@ -7,10 +7,13 @@
 
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::{DrawTarget, Point, Primitive, Size};
-use embedded_graphics::primitives::{Ellipse, PrimitiveStyle};
+use embedded_graphics::primitives::{
+    Ellipse, Line, PrimitiveStyle, PrimitiveStyleBuilder, Rectangle, RoundedRectangle,
+};
 use embedded_graphics::Drawable;
 use ui::art::{self, *};
 use ui::sprite::{Art, Piece, Stamp};
+use ui::theme;
 
 use crate::moment::{wear, Eyes, Facing, Mouth, Prop, Pup, Shown, Stage};
 
@@ -74,6 +77,7 @@ fn worn(bits: u8) -> impl Iterator<Item = &'static Piece> {
         (wear::GLASSES_3D, &WEAR_3D_GLASSES),
         (wear::BLACK_HAT, &WEAR_BLACK_HAT),
         (wear::STRAW_HAT, &WEAR_STRAW_HAT),
+        (wear::NURSE_CAP, &WEAR_NURSE_CAP),
     ]
     .into_iter()
     .filter(move |(bit, _)| bits & bit != 0)
@@ -117,7 +121,7 @@ where
                 st.piece(target, &BOW)?;
             }
             // From behind only the hats show.
-            let hats = wear::BLACK_HAT | wear::STRAW_HAT;
+            let hats = wear::BLACK_HAT | wear::STRAW_HAT | wear::NURSE_CAP;
             for w in worn(p.wear & hats) {
                 st.piece(target, w)?;
             }
@@ -140,6 +144,9 @@ where
             }
             if p.her {
                 st.piece(target, &SIDE_BOW)?;
+            }
+            if p.wear & wear::BACKPACK != 0 {
+                st.piece(target, &SIDE_BACKPACK)?;
             }
         }
     }
@@ -166,11 +173,37 @@ where
     .draw(target)
 }
 
+/// A point on a side-facing dog's canvas, on the screen (mirrored if it
+/// faces left).
+fn on_side(p: &Pup, col: i32, row: i32) -> Point {
+    let o = origin(p);
+    let col = if p.facing == Facing::Left {
+        SIDE_W - 1 - col
+    } else {
+        col
+    };
+    Point::new(o.x + col * SCALE + SCALE / 2, o.y + row * SCALE + SCALE / 2)
+}
+
+/// The leash: from her mouth to his collar, with a little slack.
+fn leash<D>(target: &mut D, him: &Pup, her: &Pup) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let a = on_side(her, 25, 17);
+    let b = on_side(him, 12, 20);
+    let mid = Point::new((a.x + b.x) / 2, (a.y + b.y) / 2 + 10);
+    let style = PrimitiveStyle::with_stroke(theme::HEART, 2);
+    Line::new(a, mid).into_styled(style).draw(target)?;
+    Line::new(mid, b).into_styled(style).draw(target)
+}
+
 fn prop_art(p: Prop) -> &'static Art {
     match p {
         Prop::Thought => &art::PROP_THOUGHT,
         Prop::Heart => &art::PROP_HEART,
         Prop::Laptop => &art::PROP_LAPTOP,
+        Prop::NurseKit => &art::PROP_NURSE_KIT,
         Prop::Sun => &art::PROP_SUN,
         Prop::Popcorn => &art::PROP_POPCORN,
         Prop::Gelato => &art::PROP_GELATO,
@@ -181,15 +214,40 @@ fn prop_art(p: Prop) -> &'static Art {
         Prop::Matcha => &art::PROP_MATCHA,
         Prop::Note => &art::PROP_NOTE,
         Prop::Sparkle => &art::PROP_SPARKLE,
+        Prop::Ni => &art::PROP_HANZI_NI,
+        Prop::Hao => &art::PROP_HANZI_HAO,
+        Prop::Zhong => &art::PROP_HANZI_ZHONG,
+        Prop::Wen => &art::PROP_HANZI_WEN,
     }
 }
 
-/// Draws a prop.
+/// Draws a prop. The Chinese characters sit on little white flashcards,
+/// so they read on any place, dark or light.
 pub fn prop<D>(target: &mut D, s: &Shown) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    Stamp::at(Point::new(s.x, s.y), s.scale).art(target, prop_art(s.prop), 0, 0)
+    let art = prop_art(s.prop);
+    if matches!(s.prop, Prop::Ni | Prop::Hao | Prop::Zhong | Prop::Wen) {
+        let k = i32::try_from(s.scale).unwrap_or(1);
+        let (w, h) = (i32::from(art.w) * k, i32::from(art.h) * k);
+        RoundedRectangle::with_equal_corners(
+            Rectangle::new(
+                Point::new(s.x - 4, s.y - 4),
+                Size::new((w + 8).unsigned_abs(), (h + 8).unsigned_abs()),
+            ),
+            Size::new(4, 4),
+        )
+        .into_styled(
+            PrimitiveStyleBuilder::new()
+                .fill_color(theme::POLAROID)
+                .stroke_color(theme::MAUVE)
+                .stroke_width(1)
+                .build(),
+        )
+        .draw(target)?;
+    }
+    Stamp::at(Point::new(s.x, s.y), s.scale).art(target, art, 0, 0)
 }
 
 /// Draws the dogs and props of `stage` (not the place behind them).
@@ -210,6 +268,9 @@ where
     };
     for p in [first, second].iter().flatten() {
         pup(target, p)?;
+    }
+    if let (true, Some(her)) = (stage.leash, stage.her) {
+        leash(target, &stage.him, &her)?;
     }
     for s in stage.props.iter().flatten() {
         prop(target, s)?;

@@ -490,6 +490,24 @@ pub const WEAR_STRAW_HAT: Piece = Piece {
     },
 };
 
+/// Worn from the front: nurse-cap.
+pub const WEAR_NURSE_CAP: Piece = Piece {
+    x: 4,
+    y: 4,
+    art: Art {
+        w: 18,
+        h: 6,
+        rows: &[
+            "....KKKKKKKKKK....",
+            "...KWWWWWWWWWWK...",
+            "..KWWWWWRRWWWWWK..",
+            "..KWWWWRRRRWWWWK..",
+            "..KWWWWWRRWWWWWK..",
+            ".KKKKKKKKKKKKKKKK.",
+        ],
+    },
+};
+
 /// Side eyes: happy.
 pub const SIDE_EYES_HAPPY: Piece = Piece {
     x: 16,
@@ -520,6 +538,25 @@ pub const SIDE_EYES_CLOSED: Piece = Piece {
         w: 3,
         h: 2,
         rows: &["WWW", "EEE"],
+    },
+};
+
+/// Worn from the side: backpack.
+pub const SIDE_BACKPACK: Piece = Piece {
+    x: 6,
+    y: 20,
+    art: Art {
+        w: 10,
+        h: 7,
+        rows: &[
+            "..KKKKKK..",
+            ".KUUUUUUK.",
+            "KUUUUUUUUK",
+            "KUIIIIIUUK",
+            "KUUUUUUUUK",
+            "KUUUUUUUUK",
+            ".KKKKKKKK.",
+        ],
     },
 };
 
@@ -591,6 +628,26 @@ pub const PROP_LAPTOP: Art = Art {
         "KKKKKKKKKKKKKKKKKK",
         "KAAAAAAAAAAAAAAAAK",
         ".KKKKKKKKKKKKKKKK.",
+    ],
+};
+
+/// Prop: nurse-kit.
+pub const PROP_NURSE_KIT: Art = Art {
+    w: 16,
+    h: 12,
+    rows: &[
+        ".....KKKKKK.....",
+        ".....K....K.....",
+        "KKKKKKKKKKKKKKKK",
+        "KWWWWWWWWWWWWWWK",
+        "KWWWWWWRRWWWWWWK",
+        "KWWWWWWRRWWWWWWK",
+        "KWWWWRRRRRRWWWWK",
+        "KWWWWRRRRRRWWWWK",
+        "KWWWWWWRRWWWWWWK",
+        "KWWWWWWRRWWWWWWK",
+        "KWWWWWWWWWWWWWWK",
+        "KKKKKKKKKKKKKKKK",
     ],
 };
 
@@ -669,6 +726,82 @@ pub const PROP_STAR_SMALL: Art = Art {
     w: 5,
     h: 5,
     rows: &["..W..", ".WWW.", "WWWWW", ".WWW.", "..W.."],
+};
+
+/// Prop: hanzi-ni.
+pub const PROP_HANZI_NI: Art = Art {
+    w: 13,
+    h: 11,
+    rows: &[
+        "...K....K....",
+        "..K....K.....",
+        "..K...KKKKKKK",
+        ".KK..K......K",
+        "K.K.K..K...K.",
+        "..K....K.....",
+        "..K..K.K.K...",
+        "..K.K..K..K..",
+        "..KK...K...K.",
+        "..K....K.....",
+        "..K...KK.....",
+    ],
+};
+
+/// Prop: hanzi-hao.
+pub const PROP_HANZI_HAO: Art = Art {
+    w: 13,
+    h: 11,
+    rows: &[
+        "..K....KKKKK.",
+        "..K........K.",
+        "KKKKK.....K..",
+        ".K..K....K...",
+        ".K..K....K...",
+        "K..K..KKKKKKK",
+        ".K.K.....K...",
+        "..K......K...",
+        ".K.K.....K...",
+        "K...K....K...",
+        ".......KK....",
+    ],
+};
+
+/// Prop: hanzi-zhong.
+pub const PROP_HANZI_ZHONG: Art = Art {
+    w: 13,
+    h: 11,
+    rows: &[
+        "......K......",
+        "......K......",
+        ".KKKKKKKKKKK.",
+        ".K....K....K.",
+        ".K....K....K.",
+        ".K....K....K.",
+        ".KKKKKKKKKKK.",
+        "......K......",
+        "......K......",
+        "......K......",
+        "......K......",
+    ],
+};
+
+/// Prop: hanzi-wen.
+pub const PROP_HANZI_WEN: Art = Art {
+    w: 13,
+    h: 11,
+    rows: &[
+        "......K......",
+        ".......K.....",
+        "KKKKKKKKKKKKK",
+        "...K.....K...",
+        "....K...K....",
+        ".....K.K.....",
+        "......K......",
+        ".....K.K.....",
+        "....K...K....",
+        "..KK.....KK..",
+        "KK.........KK",
+    ],
 };
 
 /// Prop: sparkle.
@@ -799,6 +932,7 @@ mod tests {
             ("PROP_THOUGHT", PROP_THOUGHT),
             ("PROP_HEART", PROP_HEART),
             ("PROP_LAPTOP", PROP_LAPTOP),
+            ("PROP_NURSE_KIT", PROP_NURSE_KIT),
             ("PROP_SUN", PROP_SUN),
             ("PROP_POPCORN", PROP_POPCORN),
             ("PROP_GELATO", PROP_GELATO),
@@ -812,6 +946,10 @@ mod tests {
             ("PROP_SPARKLE", PROP_SPARKLE),
             ("PROP_STAR", PROP_STAR),
             ("PROP_STAR_SMALL", PROP_STAR_SMALL),
+            ("PROP_HANZI_NI", PROP_HANZI_NI),
+            ("PROP_HANZI_HAO", PROP_HANZI_HAO),
+            ("PROP_HANZI_ZHONG", PROP_HANZI_ZHONG),
+            ("PROP_HANZI_WEN", PROP_HANZI_WEN),
         ]
         .into_iter()
         .chain(
@@ -821,6 +959,7 @@ mod tests {
                 ("EYES_LASH", EYES_LASH),
                 ("WEAR_STRAW_HAT", WEAR_STRAW_HAT),
                 ("WEAR_BLACK_HAT", WEAR_BLACK_HAT),
+                ("SIDE_BACKPACK", SIDE_BACKPACK),
             ]
             .into_iter()
             .map(|(n, p)| (n, p.art)),
@@ -862,13 +1001,20 @@ mod tests {
             WEAR_3D_GLASSES,
             WEAR_BLACK_HAT,
             WEAR_STRAW_HAT,
+            WEAR_NURSE_CAP,
         ];
         for p in pieces {
             assert!(p.x >= 0 && p.y >= 0);
             assert!(i32::from(p.x) + i32::from(p.art.w) <= i32::from(DOG_FRONT.w));
             assert!(i32::from(p.y) + i32::from(p.art.h) <= i32::from(DOG_FRONT.h));
         }
-        for p in [SIDE_EYES_HAPPY, SIDE_EYES_HEART, SIDE_EYES_CLOSED, SIDE_BOW] {
+        for p in [
+            SIDE_EYES_HAPPY,
+            SIDE_EYES_HEART,
+            SIDE_EYES_CLOSED,
+            SIDE_BACKPACK,
+            SIDE_BOW,
+        ] {
             assert!(i32::from(p.x) + i32::from(p.art.w) <= i32::from(DOG_SIDE.w));
             assert!(i32::from(p.y) + i32::from(p.art.h) <= i32::from(DOG_SIDE.h));
         }

@@ -69,6 +69,10 @@ pub mod wear {
     pub const BLACK_HAT: u8 = 1 << 3;
     /// A straw hat.
     pub const STRAW_HAT: u8 = 1 << 4;
+    /// A nurse's cap.
+    pub const NURSE_CAP: u8 = 1 << 5;
+    /// A backpack (shown from the side).
+    pub const BACKPACK: u8 = 1 << 6;
 }
 
 /// One dog at one moment.
@@ -102,6 +106,7 @@ pub enum Prop {
     Thought,
     Heart,
     Laptop,
+    NurseKit,
     Sun,
     Popcorn,
     Gelato,
@@ -112,6 +117,10 @@ pub enum Prop {
     Matcha,
     Note,
     Sparkle,
+    Ni,
+    Hao,
+    Zhong,
+    Wen,
 }
 
 /// A prop floating somewhere: its top-left corner and its pixel size.
@@ -137,6 +146,8 @@ pub struct Stage {
     pub her: Option<Pup>,
     /// Props, in no particular order.
     pub props: [Option<Shown>; MAX_PROPS],
+    /// She holds his leash.
+    pub leash: bool,
 }
 
 /// What the dogs do in a moment.
@@ -158,6 +169,8 @@ pub enum Act {
     Laugh,
     /// The biggest smile.
     Grin,
+    /// A laptop by him, a nurse's kit and cap on her.
+    Ambitious,
     /// Straw hat and sunglasses under the sun.
     Summer,
     /// Just chilling.
@@ -180,6 +193,10 @@ pub enum Act {
     Hug,
     /// Ramen together.
     Ramen,
+    /// A phone between them and Chinese characters popping up.
+    Chinese,
+    /// She walks him on a leash; he carries a backpack.
+    Leash,
     /// Matcha each.
     Matcha,
     /// He runs zoomies round her.
@@ -190,7 +207,7 @@ pub enum Act {
 
 impl Act {
     /// Every act, in the order of [`Act::NAMES`].
-    pub const ALL: [Act; 22] = [
+    pub const ALL: [Act; 25] = [
         Act::Wander,
         Act::Wow,
         Act::Smitten,
@@ -199,6 +216,7 @@ impl Act {
         Act::Heartbeat,
         Act::Laugh,
         Act::Grin,
+        Act::Ambitious,
         Act::Summer,
         Act::Chill,
         Act::Gaze,
@@ -210,12 +228,14 @@ impl Act {
         Act::Stroll,
         Act::Hug,
         Act::Ramen,
+        Act::Chinese,
+        Act::Leash,
         Act::Matcha,
         Act::Zoomies,
         Act::Love,
     ];
     /// The names a story file may use.
-    pub const NAMES: [&'static str; 22] = [
+    pub const NAMES: [&'static str; 25] = [
         "wander",
         "wow",
         "smitten",
@@ -224,6 +244,7 @@ impl Act {
         "heartbeat",
         "laugh",
         "grin",
+        "ambitious",
         "summer",
         "chill",
         "gaze",
@@ -235,6 +256,8 @@ impl Act {
         "stroll",
         "hug",
         "ramen",
+        "chinese",
+        "leash",
         "matcha",
         "zoomies",
         "love",
@@ -403,6 +426,7 @@ pub fn stage(moment: &Moment, t: u32) -> Stage {
         him: stand(100, 196, false),
         her: None,
         props: [None; MAX_PROPS],
+        leash: false,
     };
     match moment.act {
         Act::Wander => {
@@ -498,6 +522,21 @@ pub fn stage(moment: &Moment, t: u32) -> Stage {
             her.mouth = Mouth::Smile;
             s.her = Some(her);
             s.props = props([sparkle(t, 60, 104, 0), sparkle(t, 150, 98, 450)]);
+        }
+        Act::Ambitious => {
+            s.him = stand(116, 198, false);
+            s.him.mouth = Mouth::Grin;
+            s.him.eyes = blink(Eyes::Open, t, 4);
+            let mut her = stand(206, 198, true);
+            her.wear = wear::NURSE_CAP;
+            her.eyes = blink(Eyes::Open, t, 9);
+            her.mouth = Mouth::Grin;
+            s.her = Some(her);
+            s.props = props([
+                shown(Prop::Laptop, 12, 166, 3),
+                shown(Prop::NurseKit, 238, 172, 2),
+                sparkle(t, 100, 100, 0),
+            ]);
         }
         Act::Summer => {
             s.him = stand(120, 198, false);
@@ -646,6 +685,42 @@ pub fn stage(moment: &Moment, t: u32) -> Stage {
                 sparkle(t, 150, 140, 0),
             ]);
         }
+        Act::Chinese => {
+            s.him = stand(90, 196, false);
+            s.him.mouth = Mouth::Grin;
+            let mut her = stand(204, 196, true);
+            her.eyes = Eyes::Happy;
+            her.mouth = Mouth::Laugh;
+            s.her = Some(her);
+            // The characters pop up one after another.
+            let n = (t / 700) % 6;
+            let glyph =
+                |k: u32, prop: Prop, x: i32, y: i32| (n > k).then_some(shown(prop, x, y, 2));
+            s.props = [
+                Some(shown(Prop::Phone, 140, 156, 3)),
+                glyph(0, Prop::Ni, 40, 70),
+                glyph(1, Prop::Hao, 72, 62),
+                glyph(2, Prop::Zhong, 190, 66),
+                glyph(3, Prop::Wen, 222, 74),
+                None,
+            ];
+        }
+        Act::Leash => {
+            // She walks him across the café, his backpack on.
+            let p = i(t % 6_000) * 1_000 / 6_000;
+            let x = -40 + p * 330 / 1_000;
+            let mut him = stand(x + 70, 198, false);
+            him.facing = Facing::Right;
+            him.step = (t / 140).is_multiple_of(2);
+            him.wear = wear::BACKPACK;
+            let mut her = stand(x, 190, true);
+            her.facing = Facing::Right;
+            her.step = !him.step;
+            her.eyes = Eyes::Happy;
+            s.him = him;
+            s.her = Some(her);
+            s.leash = true;
+        }
         Act::Matcha => {
             s.him = stand(100, 196, false);
             s.him.mouth = Mouth::Grin;
@@ -772,6 +847,20 @@ mod tests {
     }
 
     #[test]
+    fn the_leash_moment_has_her_walking_him_with_a_backpack() {
+        let m = Moment {
+            place: Place::Cafe,
+            act: Act::Leash,
+        };
+        let s = stage(&m, 1_000);
+        assert!(s.leash);
+        assert!(s.him.wear & wear::BACKPACK != 0);
+        let her = s.her.unwrap();
+        assert!(her.x < s.him.x, "she walks behind, holding the leash");
+        assert_eq!((s.him.facing, her.facing), (Facing::Right, Facing::Right));
+    }
+
+    #[test]
     fn they_look_at_each_other_and_hug_face_to_face() {
         for act in [Act::Gaze, Act::Hug] {
             let s = stage(
@@ -784,6 +873,16 @@ mod tests {
             assert_eq!(s.him.facing, Facing::Right, "{act:?}");
             assert_eq!(s.her.unwrap().facing, Facing::Left, "{act:?}");
         }
+    }
+
+    #[test]
+    fn the_chinese_characters_pop_up_one_by_one() {
+        let m = Moment {
+            place: Place::Night,
+            act: Act::Chinese,
+        };
+        let count = |t| stage(&m, t).props.iter().flatten().count();
+        assert!(count(100) < count(3_000));
     }
 
     #[test]

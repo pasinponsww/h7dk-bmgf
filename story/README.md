@@ -48,8 +48,8 @@ photo = "us-at-the-beach.jpg" # before the question (photo optional, 160 x 160,
 line = "Up to 160 characters." # 14 different photos at most)
 place = "beach"              # optional: the slide's background (dream if left out)
 props = ["popcorn", "ramen"] # optional, up to 6: thought, heart, laptop,
-                             # sun, popcorn, gelato, boba, sushi, ramen,
-                             # phone, matcha, note, sparkle
+                             # nurse-kit, sun, popcorn, gelato, boba, sushi,
+                             # ramen, phone, matcha, note, sparkle
 
 [celebration]                # the whole table is optional
 title = "You said yes"
@@ -70,10 +70,11 @@ for `idle`.
 Acts (the two dogs, him and her): `wander`, `wow` (his jaw drops as she walks
 in), `smitten` (throbbing heart eyes), `think` (a thought cloud), `excited`,
 `heartbeat` (a heart beating wildly), `laugh` (glasses and a black hat),
-`grin`, `summer` (straw hat, sunglasses, the sun), `chill`, `gaze` (into each
-other's eyes), `movie` (3D glasses, popcorn), `scared`, `gelato`, `treats` (pink
-drinks, then sushi), `museum`, `stroll`, `hug`, `ramen`, `matcha`, `zoomies`,
-`love`.
+`grin`, `ambitious` (his laptop, her nurse's cap and kit), `summer` (straw hat,
+sunglasses, the sun), `chill`, `gaze` (into each other's eyes), `movie` (3D
+glasses, popcorn), `scared`, `gelato`, `treats` (pink drinks, then sushi),
+`museum`, `stroll`, `hug`, `ramen`, `chinese` (a phone, 你好 中文), `leash` (she
+walks him, backpack on), `matcha`, `zoomies`, `love`.
 
 Chinese text needs a font that has those characters. The browser simulator uses
 the system font; the board needs a small font subset first.

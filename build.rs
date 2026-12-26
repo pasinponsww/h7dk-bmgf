@@ -170,7 +170,7 @@ const PLACES: [&str; 10] = [
     "pink", "club", "beach", "fall", "cinema", "city", "museum", "night", "cafe", "dream",
 ];
 /// The acts the dogs can play (as `app::moment::Act::NAMES`).
-const ACTS: [&str; 22] = [
+const ACTS: [&str; 25] = [
     "wander",
     "wow",
     "smitten",
@@ -179,6 +179,7 @@ const ACTS: [&str; 22] = [
     "heartbeat",
     "laugh",
     "grin",
+    "ambitious",
     "summer",
     "chill",
     "gaze",
@@ -190,6 +191,8 @@ const ACTS: [&str; 22] = [
     "stroll",
     "hug",
     "ramen",
+    "chinese",
+    "leash",
     "matcha",
     "zoomies",
     "love",
@@ -235,10 +238,11 @@ fn moment_code(object: &toml::Table, chapter_place: &str, label: &str) -> String
 
 /// The props a finale slide may float about, and their Rust variants (as
 /// `app::moment::Prop`).
-const PROPS: [(&str, &str); 13] = [
+const PROPS: [(&str, &str); 14] = [
     ("thought", "Thought"),
     ("heart", "Heart"),
     ("laptop", "Laptop"),
+    ("nurse-kit", "NurseKit"),
     ("sun", "Sun"),
     ("popcorn", "Popcorn"),
     ("gelato", "Gelato"),
