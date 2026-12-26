@@ -20,7 +20,7 @@ pub fn update<S: Story, R: Rng>(m: &mut Model, story: &S, rng: &mut R, ev: Event
         Event::Touch(TouchEvent::Move(p)) => touch::on_move(m, p, &mut fx),
         Event::Touch(TouchEvent::Up(_)) => touch::on_up(m),
         Event::Swipe(s) => touch::on_swipe(m, story, s, &mut fx),
-        Event::Restart => touch::restart(m, &mut fx),
+        Event::Restart => touch::reset(m, &mut fx),
     }
     fx.leds = leds::output(m);
     fx

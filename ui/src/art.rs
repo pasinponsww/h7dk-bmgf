@@ -916,6 +916,53 @@ pub const PROP_LEAF: Art = Art {
     rows: &["....KK", "..KKOK", ".KOOOK", "KOOyK.", "KOyK..", "KK...."],
 };
 
+/// The gallery's little engine, facing left: a rose boiler with gold bands,
+/// a funnel at the front, and a pink cab with a window and a white heart.
+/// Its wheels are drawn on top (see [`ENGINE_WHEELS`]), so they can turn.
+pub const ENGINE: Art = Art {
+    w: 36,
+    h: 30,
+    rows: &[
+        "......................KKKKKKKKKKKKKK",
+        ".....................KHHHHHHHHHHHHHK",
+        ".....................KhhhhhhhhhhhhhK",
+        "......................KKKKKKKKKKKKK.",
+        ".....KKKKKKKK.........KPPPPPPPPPK...",
+        ".....KXXXXXXK.........KPWWWWWWWPK...",
+        "......KXXXXK..........KPWZZZZZWPK...",
+        ".......KXXK...........KPWZZWZZWPK...",
+        ".......KXXK...........KPWZWZZZWPK...",
+        ".......KXXK...........KPWZZZZZWPK...",
+        ".......KXXK...........KPWWWWWWWPK...",
+        ".......KXXK...........KPPPPPPPPPK...",
+        ".......KXXK.....KKKKK.KPPPPPPPPPK...",
+        ".......KXXK....KVVVVvKKPPPPPPPPPK...",
+        "......KKXXKK...KVVVVvKKPPPPPPPPPK...",
+        "..KKKKKKKKKKKKKKKKKKKKKPPPPPPPPPK...",
+        ".KPPPPPPPPPPPPPPPPPPPPKHHHHHHHHHK...",
+        "KHHHHHHHVHHHHHHHVHHHHHKHHHHHHHHHK...",
+        "KHHHHHHHVHHHHHHHVHHHHHKHHWWHWWHHK...",
+        "KHWHHHHHVHHHHHHHVHHHHHKHWWWWWWWHK...",
+        "KHWHHHHHVHHHHHHHVHHHHHKHWWWWWWWHK...",
+        "KHHHHHHHVHHHHHHHVHHHHHKHHWWWWWHHK...",
+        "KHHHHHHHVHHHHHHHVHHHHHKHHHWWWHHHK...",
+        "KHHHHHHHVHHHHHHHVHHHHHKHHHHWHHHHK...",
+        "KhhhhhhhvhhhhhhhvhhhhhKHHHHHHHHHK...",
+        ".KhhhhhhhhhhhhhhhhhhhhKhhhhhhhhhK...",
+        "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK.",
+        "KVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVvK",
+        "KXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXK",
+        ".KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK.",
+    ],
+};
+
+/// The engine's wheels: the column and row of each center on its art, and
+/// the radius, in art pixels.
+pub const ENGINE_WHEELS: [(i32, i32, i32); 3] = [(7, 31, 5), (18, 31, 5), (29, 31, 5)];
+
+/// Where smoke leaves the engine's funnel, in art pixels.
+pub const ENGINE_FUNNEL: (i32, i32) = (8, 4);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -950,6 +997,7 @@ mod tests {
             ("PROP_HANZI_HAO", PROP_HANZI_HAO),
             ("PROP_HANZI_ZHONG", PROP_HANZI_ZHONG),
             ("PROP_HANZI_WEN", PROP_HANZI_WEN),
+            ("ENGINE", ENGINE),
         ]
         .into_iter()
         .chain(

@@ -30,18 +30,23 @@ fn canvas_w(f: Facing) -> i32 {
     }
 }
 
-/// The top-left corner of a dog's canvas on the screen.
-fn origin(p: &Pup) -> Point {
+/// The top-left corner of a dog's canvas on the screen, `scale` screen
+/// pixels to an art pixel.
+fn origin_at(p: &Pup, scale: i32) -> Point {
     Point::new(
-        p.x - canvas_w(p.facing) * SCALE / 2,
-        p.y - CANVAS_H * SCALE - p.lift,
+        p.x - canvas_w(p.facing) * scale / 2,
+        p.y - CANVAS_H * scale - p.lift,
     )
 }
 
-fn stamp(p: &Pup) -> Stamp {
+fn origin(p: &Pup) -> Point {
+    origin_at(p, SCALE)
+}
+
+fn stamp(p: &Pup, scale: i32) -> Stamp {
     Stamp {
-        origin: origin(p),
-        scale: SCALE.unsigned_abs(),
+        origin: origin_at(p, scale),
+        scale: scale.unsigned_abs(),
         flip: (p.facing == Facing::Left).then_some(SIDE_W),
     }
 }
@@ -89,7 +94,15 @@ pub fn pup<D>(target: &mut D, p: &Pup) -> Result<(), D::Error>
 where
     D: DrawTarget<Color = Rgb565>,
 {
-    let st = stamp(p);
+    pup_at(target, p, SCALE)
+}
+
+/// Draws one dog with `scale` screen pixels to an art pixel.
+pub fn pup_at<D>(target: &mut D, p: &Pup, scale: i32) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let st = stamp(p, scale);
     match p.facing {
         Facing::Front => {
             st.art(

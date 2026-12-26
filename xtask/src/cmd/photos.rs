@@ -211,7 +211,7 @@ pub fn photos(folder: &Path, no_flash: bool, loader: Option<PathBuf>) -> Result<
         .arg(&out)
         .args([FLASH_ADDRESS, "-v", "-rst"]);
     exec(c)?;
-    println!("\nThe album is on the board. It shows on the celebration screen.");
+    println!("\nThe album is on the board. It shows in the gallery and on the celebration screen.");
     Ok(())
 }
 

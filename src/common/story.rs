@@ -130,6 +130,15 @@ pub struct Phrase {
     pub pinyin: &'static str,
 }
 
+/// What the menu's tiles say (`[menu]` in the story file).
+#[derive(Copy, Clone, Debug)]
+pub struct Menu {
+    /// The tile that opens the story.
+    pub story: &'static str,
+    /// The tile that opens the photo gallery.
+    pub photos: &'static str,
+}
+
 /// The trace-a-heart game before the question.
 #[derive(Copy, Clone, Debug)]
 pub struct Trace {
@@ -215,9 +224,47 @@ impl Story for Content {
 
 #[cfg(test)]
 mod tests {
-    use super::{full_mask, Content, Story, CHAPTERS, ENDING, FINALE};
+    use super::{full_mask, Content, Story, CHAPTERS, ENDING, FINALE, GALLERY, MENU};
     use crate::state::{NEXT_BUTTON, SCREEN_H, SCREEN_W};
     use crate::{update, Event, Model, Point, Scene, TouchEvent, XorShift32};
+
+    #[test]
+    fn the_gallery_has_the_story_photos_each_once() {
+        let baked = |p: &ui::photo::Photo| {
+            CHAPTERS
+                .iter()
+                .filter_map(|c| c.photo)
+                .any(|c| core::ptr::eq(c, p))
+                || FINALE
+                    .iter()
+                    .filter_map(|s| s.photo)
+                    .any(|s| core::ptr::eq(s, p))
+        };
+        for (i, p) in GALLERY.iter().enumerate() {
+            assert!(baked(p), "photo {i} is one the story bakes in");
+            assert!(
+                GALLERY[i + 1..].iter().all(|q| !core::ptr::eq(*p, *q)),
+                "photo {i} is there once"
+            );
+        }
+        let any =
+            CHAPTERS.iter().any(|c| c.photo.is_some()) || FINALE.iter().any(|s| s.photo.is_some());
+        assert_eq!(GALLERY.is_empty(), !any);
+        if let Some(first) = CHAPTERS.iter().find_map(|c| c.photo) {
+            assert!(
+                core::ptr::eq(GALLERY[0], first),
+                "chapter photos come first"
+            );
+        }
+    }
+
+    #[test]
+    fn the_menu_tiles_have_short_labels() {
+        for label in [MENU.story, MENU.photos] {
+            assert!((1..=16).contains(&label.chars().count()), "{label}");
+            assert!(!label.trim().is_empty());
+        }
+    }
 
     #[test]
     fn mask_has_one_bit_per_object() {
@@ -394,7 +441,12 @@ mod tests {
         let tap = |send: &mut dyn FnMut(&mut Model, Event), m: &mut Model, p: Point| {
             send(m, Event::Touch(TouchEvent::Down(p)));
         };
-        tap(&mut send, &mut m, Point::new(10, 10));
+        // From the menu, the story's tile, then Open on its intro.
+        assert_eq!(m.scene, Scene::Menu);
+        let tile = crate::menu::tile_rect(crate::menu::index_of(crate::menu::Tile::Story).unwrap());
+        tap(&mut send, &mut m, Point::new(tile.x + 5, tile.y + 5));
+        assert_eq!(m.scene, Scene::Intro);
+        tap(&mut send, &mut m, Point::new(300, 30));
         for ch in 0..story.chapter_count() {
             for i in 0..story.hotspot_count(ch) {
                 let r = story.hotspot_rect(ch, i);

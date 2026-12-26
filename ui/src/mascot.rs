@@ -1,4 +1,5 @@
-//! ASCII DOG
+//! ASCII DOG: a white spitz with pink ears, a rose collar and a gold heart
+//! tag, drawn one character per pixel (see [`theme::mascot_rgb`]).
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::{DrawTarget, Point, Size};
 use embedded_graphics::primitives::Rectangle;
@@ -6,9 +7,9 @@ use embedded_graphics::primitives::Rectangle;
 use crate::theme;
 
 /// Width of the drawing area in sprite pixels.
-pub const W: usize = 34;
+pub const W: usize = 39;
 /// Height of the drawing area in sprite pixels, with room above for jumps and hearts.
-pub const H: usize = 40;
+pub const H: usize = 45;
 /// Number of cells in the drawing area.
 pub const CELLS: usize = W * H;
 /// Character of a transparent cell.
@@ -17,70 +18,84 @@ pub const CLEAR: u8 = b'.';
 const MARGIN_X: i32 = 1;
 /// Rows above the standing dog, for jumps.
 pub const HEADROOM: u8 = 4;
-const SPRITE_W: usize = 32;
+const SPRITE_W: usize = 37;
 /// The column under the middle of the standing dog, in sprite pixels.
 pub const MIDDLE_X: i32 = MARGIN_X + SPRITE_W as i32 / 2;
-const SPRITE_H: usize = 36;
+const SPRITE_H: usize = 41;
 
+/// The dog sitting, without its face or tail. Lit from the upper left: the
+/// right rim, the far side of each leg and the belly between the legs are
+/// in shade. Fluffy tufts stick out of its cheeks, and a gold heart hangs
+/// from the collar.
 const BASE: [&str; SPRITE_H] = [
-    "KK............................KK",
-    "KPQK........................KPQK",
-    "KPPPQK....................KPPPQK",
-    "KQPPPQK..................KPPPPQK",
-    ".KPPPPSK................KWPPPQK.",
-    ".KPPPPSSK..............KWWPPPQK.",
-    ".KQPPPWSSK............KWWWPPPQK.",
-    "..KPPPWWSSKKKKKKKKKKKKWWWWPPQK..",
-    "..KQPWWWWWWWWWWWWWWWWWWWWWWPQK..",
-    "...KPWWWWWWWWWWWWWWWWWWWWWSQK...",
-    "...KWWWWWWWWWWWWWWWWWWWWWWSSK...",
-    "...KWWWWWWWWWWWWWWWWWWWWWWSSK...",
-    "..KWWWWWWWWWWWWWWWWWWWWWWWWSSK..",
-    "..KWWWWWWWWWWWWWWWWWWWWWWWWSSK..",
-    "..KWWWWWWWWWWWWWWWWWWWWWWWWSSK..",
-    "..KWWWWWWWWWWWWWWWWWWWWWWWWSSK..",
-    "..KSWWWWWWWWWWWWWWWWWWWWWWWSSK..",
-    "...KWWWWWWWWWWWWWWWWWWWWWWSSK...",
-    "...KSWWWWWWWWWWWWWWWWWWWWWSSK...",
-    "....KSWWWWWWWWWWWWWWWWWWWSSK....",
-    ".....KSSWWWWWWWWWWWWWWWWSSK.....",
-    "......KKSWWWWWWWWWWWWWSSKK......",
-    "........KSSSSSSSSSSSSSSK........",
-    "........KHHHHHHHHHHHHHHK........",
-    ".......KWWWWWWDDDDWWWWSSK.......",
-    "......KWWWWWWWWDDWWWWWWSSK......",
-    ".....KWWWSWWWWWWWWWWWWSWSSK.....",
-    "....KWWSSKWWWWWWWWWWSSKWWSSK....",
-    "....KWWSSKWWWWSWWSWWSSKWWSSK....",
-    "...KWWWSSKWWSSK..KWWSSKWWWSSK...",
-    "...KWWWSSKWWSSK..KWWSSKWWWSSK...",
-    "...KWWWSSKWWSSK..KWWSSKWWWSSK...",
-    "...KWWWSSKWWSSK..KWWSSKWWWSSK...",
-    "..KWWWWSSKWWWSSKKWWWSSKWWWWSSK..",
-    ".KSSSSSSSKSSSSSKKSSSSSKSSSSSSSK.",
-    ".KKKKKKKKKKKKKKKKKKKKKKKKKKKKKK.",
+    "KK.................................KK",
+    "KPK...............................KPK",
+    "KPPK.............................KPPK",
+    "KQPPK...........................KPPQK",
+    "KQPPPK.........................KPPPQK",
+    "KQPPPWK.......................KWPPPQK",
+    ".KQPPWWK.....................KWWPPQK.",
+    ".KQPPWWWK...KKKKKKKKKKKKK...KWWWPPQK.",
+    ".KQPPPWWWKKKWWWWWWWWWWWWWKKKWWWPPPQK.",
+    ".KQPPWWWWWWWWWWWWWWWWWWWWWWWWWWWPPQK.",
+    ".KQPWWWWWWWWWWWWWWWWWWWWWWWWWWWWWPQK.",
+    "..KQWWWWWWWWWWWWWWWWWWWWWWWWWWWWSQK..",
+    "..KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWSSK..",
+    "..KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWSSK..",
+    ".KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWSSK.",
+    ".KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWSSK.",
+    ".KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWSSK.",
+    ".KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWSSK.",
+    "KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWSSK",
+    ".KSWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWSSK.",
+    "KWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWSSK",
+    ".KSWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWSSK.",
+    "..KSWWWWWWWWWWWWWWWWWWWWWWWWWWWWSSK..",
+    "...KSWWWWWWWWWWWWWWWWWWWWWWWWWWSSK...",
+    "....KKSWWWWWWWWWWWWWWWWWWWWWWWSKK....",
+    "......KKSSWWWWWWWWWWWWWWWWWSSKK......",
+    "........KKSSSSSSSSSSSSSSSSSKK........",
+    ".......KHHHHHHHHHHHHHHHHHHHHHK.......",
+    ".......KhhhhhhhhhhhhhhhhhhhhhK.......",
+    "......KWWWWWWWWWVVWVvWWWWWWWSSK......",
+    ".....KWWWWWWWWWVWVVVVvWWWWWWWSSK.....",
+    ".....KWWWWWWWWWWVVVVvWWWWWWWWSSK.....",
+    "....KWWWWWWWWWWWWVVvWWWWWWWWWWSSK....",
+    "....KWWWWWWWWWWWWWvWWWWWWWWWWWSSK....",
+    "...KWWWSSWKWWWWWWWWWWWWWWWKWSSWSSK...",
+    "..KWWWWWSWKWWWWSKSSSKWWWWSKWSWWWSSK..",
+    "..KWWWWWWSKWWWWSKDDDKWWWWSKSWWWWSSK..",
+    ".KWWWWWWWSKWWWWSKDDDKWWWWSKSWWWWWSSK.",
+    ".KWWWWWWWSKWWWWWSKDKWWWWWSKSWWWWWSSK.",
+    ".KWWkWkWSWKWkWkWSKDKWWkWkSKWSWkWkSSK.",
+    ".KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK.",
 ];
 
-const _: () = assert!(BASE[0].len() == SPRITE_W, "the art is 32 pixels wide");
+const _: () = assert!(BASE[0].len() == SPRITE_W, "the art is 37 pixels wide");
 
-const EYE_LEFT: (i32, i32) = (6, 11);
-const EYE_RIGHT: (i32, i32) = (21, 11);
-const NOSE: (i32, i32) = (14, 17);
-const MOUTH_AT: (i32, i32) = (12, 19);
-const TAIL_AT: (i32, i32) = (25, 25);
-const CHEEKS: [(i32, i32); 8] = [
-    (4, 16),
-    (5, 16),
-    (6, 16),
-    (5, 17),
-    (25, 16),
-    (26, 16),
-    (27, 16),
-    (26, 17),
+const EYE_LEFT: (i32, i32) = (7, 12);
+const EYE_RIGHT: (i32, i32) = (24, 12);
+const NOSE: (i32, i32) = (16, 18);
+const MOUTH_AT: (i32, i32) = (14, 21);
+const TAIL_AT: (i32, i32) = (27, 27);
+const CHEEKS: [(i32, i32); 12] = [
+    (5, 19),
+    (6, 19),
+    (7, 19),
+    (8, 19),
+    (6, 20),
+    (7, 20),
+    (28, 19),
+    (29, 19),
+    (30, 19),
+    (31, 19),
+    (29, 20),
+    (30, 20),
 ];
-const NOSE_ART: [&str; 3] = ["NWNN", "NNNN", ".NN."];
+const NOSE_ART: [&str; 3] = ["NWNNN", "NNNNN", ".NNN."];
 const HEART: [&str; 4] = [".H.H.", "HHHHH", ".HHH.", "..H.."];
-const HEART_X: i32 = 14;
+/// The floating heart's left column on the drawing area: centered over the head.
+const HEART_X: i32 = 17;
 
 /// What the eyes look like.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -116,41 +131,106 @@ pub enum Mouth {
     Wavy,
 }
 
-const fn eyes_art(e: Eyes) -> [&'static str; 5] {
+/// The eyes, 6 by 6: big and dark with a glint up high, a small one low
+/// down, and a softer blue-grey at the bottom.
+const fn eyes_art(e: Eyes) -> [&'static str; 6] {
     match e {
-        Eyes::Open => [".EEE.", "EWEEE", "EEEEE", "EEEEE", ".EEE."],
-        Eyes::Blink => [".....", ".....", "EEEEE", ".....", "....."],
-        Eyes::Happy => [".....", ".EEE.", "E...E", ".....", "....."],
-        Eyes::Wide => ["EEEEE", "EWEEE", "EEEEE", "EEEEE", "EEEEE"],
-        Eyes::Love => [".H.H.", "HHHHH", "HHHHH", ".HHH.", "..H.."],
-        Eyes::Down => [".....", ".....", ".EEE.", "EEEEE", ".EEE."],
-        Eyes::Scared => ["EEEEE", "E...E", "E.E.E", "E...E", "EEEEE"],
+        Eyes::Open => [".EEEE.", "EWWEEE", "EWWEEE", "EEEEEE", "EeeeWE", ".eeee."],
+        Eyes::Blink => ["......", "......", "......", "EEEEEE", ".EEEE.", "......"],
+        Eyes::Happy => ["......", ".EEEE.", "EE..EE", "E....E", "......", "......"],
+        Eyes::Wide => ["EEEEEE", "EWWEEE", "EWWEEE", "EEEEEE", "EeeeWE", "EeeeeE"],
+        Eyes::Love => ["HH..HH", "HWHHHH", "HHHHHH", ".HHHH.", "..HH..", "......"],
+        Eyes::Down => ["......", "......", "EEEEEE", "EEEEEE", "EeeeWE", ".eeee."],
+        Eyes::Scared => [".EEEE.", "EWWWWE", "EWEEWE", "EWEEWE", "EWWWWE", ".EEEE."],
     }
 }
 
+/// The mouth, 9 wide, under the nose.
 const fn mouth_art(m: Mouth) -> [&'static str; 5] {
     match m {
-        Mouth::Smile => ["...KK...", "K..KK..K", ".KK..KK.", "........", "........"],
-        Mouth::Tongue => ["...KK...", "K..KK..K", ".KKTTKK.", "...TT...", "...TT..."],
-        Mouth::Open => ["...KK...", "..K..K..", "..K..K..", "...KK...", "........"],
-        Mouth::Flat => ["...KK...", "..KKKK..", "........", "........", "........"],
-        Mouth::Wavy => ["...KK...", ".K.KK.K.", "K.K..K.K", "........", "........"],
+        Mouth::Smile => [
+            "....K....",
+            "K...K...K",
+            ".KKK.KKK.",
+            ".........",
+            ".........",
+        ],
+        Mouth::Tongue => [
+            "....K....",
+            "K...K...K",
+            ".KKTTTKK.",
+            "...TtT...",
+            "...TTT...",
+        ],
+        Mouth::Open => [
+            "....K....",
+            "...KKK...",
+            "..KTTTK..",
+            "..KTtTK..",
+            "...KKK...",
+        ],
+        Mouth::Flat => [
+            "....K....",
+            "...KKK...",
+            ".........",
+            ".........",
+            ".........",
+        ],
+        Mouth::Wavy => [
+            "....K....",
+            ".K.KKK.K.",
+            "K.K...K.K",
+            ".........",
+            ".........",
+        ],
     }
 }
 
-const fn tail_art(frame: u8) -> [&'static str; 9] {
+/// The fluffy tail over the right hip: curled up high (0), half way (1)
+/// and flicked out low (2).
+const fn tail_art(frame: u8) -> [&'static str; 12] {
     match frame {
         0 => [
-            ".....KK", "....KWK", "....KWK", "...KWWK", "...KWK.", "..KWWK.", "..KWK..", ".KWK...",
-            ".KK....",
+            "...KKK....",
+            "..KWWWK...",
+            ".KWKKSWK..",
+            ".KK..KWK..",
+            "....KWSK..",
+            "...KWSK...",
+            "..KWSK....",
+            ".KWSK.....",
+            ".KSK......",
+            "..K.......",
+            "..........",
+            "..........",
         ],
         1 => [
-            ".......", ".......", ".....KK", "....KWK", "...KWWK", "...KWK.", "..KWWK.", ".KWK...",
-            ".KK....",
+            "..........",
+            "..........",
+            "......KK..",
+            ".....KWWK.",
+            "....KWWSK.",
+            "....KWSK..",
+            "...KWWSK..",
+            "...KWSK...",
+            "..KWSK....",
+            "..KSK.....",
+            "...K......",
+            "..........",
         ],
         _ => [
-            ".......", ".......", ".......", ".......", ".......", "....KKK", "..KKWWK", ".KWWWK.",
-            ".KKKK..",
+            "..........",
+            "..........",
+            "..........",
+            "..........",
+            "..........",
+            "..........",
+            "......KK..",
+            "....KKWWK.",
+            "..KKWWWSK.",
+            ".KWWWSSK..",
+            ".KWSKKK...",
+            "..KK......",
         ],
     }
 }
@@ -488,8 +568,26 @@ mod tests {
         assert!(right > left, "right {right}, left {left}");
         assert!(BASE[SPRITE_H - 2].contains('S'));
         assert!(
-            BASE[22].contains("KSSSS"),
+            BASE[26].contains("KSSSS"),
             "the neck is in the head's shadow"
+        );
+    }
+
+    #[test]
+    fn the_dog_is_fifteen_percent_bigger_than_the_old_32_by_36_one() {
+        let grow = |new: usize, old: usize| new * 100 / old;
+        assert!((113..=118).contains(&grow(SPRITE_W, 32)), "{SPRITE_W}");
+        assert!((113..=118).contains(&grow(SPRITE_H, 36)), "{SPRITE_H}");
+    }
+
+    #[test]
+    fn the_collar_has_a_gold_heart_tag_and_the_paws_have_toes() {
+        let gold: usize = BASE.iter().map(|r| r.matches('V').count()).sum();
+        assert!(gold >= 10, "{gold} gold pixels");
+        assert!(BASE.iter().any(|r| r.contains('v')), "the tag is shaded");
+        assert!(
+            BASE[SPRITE_H - 2].matches('k').count() >= 8,
+            "four paws, two toes each"
         );
     }
 
@@ -512,11 +610,11 @@ mod tests {
             Mouth::Wavy,
         ];
         let mut parts: Vec<(Vec<&str>, usize)> = vec![];
-        parts.extend(eyes.map(|e| (eyes_art(e).to_vec(), 5)));
-        parts.extend(mouths.map(|m| (mouth_art(m).to_vec(), 8)));
-        parts.extend((0..3).map(|f| (tail_art(f).to_vec(), 7)));
+        parts.extend(eyes.map(|e| (eyes_art(e).to_vec(), 6)));
+        parts.extend(mouths.map(|m| (mouth_art(m).to_vec(), 9)));
+        parts.extend((0..3).map(|f| (tail_art(f).to_vec(), 10)));
         parts.push((HEART.to_vec(), 5));
-        parts.push((NOSE_ART.to_vec(), 4));
+        parts.push((NOSE_ART.to_vec(), 5));
         for (art, width) in parts {
             for row in art {
                 assert_eq!(row.len(), width, "{row}");
@@ -535,18 +633,25 @@ mod tests {
     fn the_face_sits_inside_the_head() {
         let p = pose(Mood::Wow, 0);
         for (ox, oy) in [EYE_LEFT, EYE_RIGHT] {
-            for dy in 0..5 {
-                for dx in 0..5 {
+            for dy in 0..6 {
+                for dx in 0..6 {
                     let base = pick(&BASE, (0, 0), ox + dx, oy + dy);
                     assert!(base == b'W' || base == b'S', "eye at ({dx}, {dy})");
                 }
             }
         }
         for dy in 0..3 {
-            for dx in 0..4 {
+            for dx in 0..5 {
                 assert_eq!(pick(&BASE, (0, 0), NOSE.0 + dx, NOSE.1 + dy), b'W');
             }
         }
+        for dy in 0..5 {
+            for dx in 0..9 {
+                let base = pick(&BASE, (0, 0), MOUTH_AT.0 + dx, MOUTH_AT.1 + dy);
+                assert_eq!(base, b'W', "the mouth stays above the neck");
+            }
+        }
+        assert_eq!(EYE_LEFT.0 + EYE_RIGHT.0 + 6, SPRITE_W as i32, "eyes mirror");
         for (x, y) in CHEEKS {
             let base = pick(&BASE, (0, 0), x, y);
             assert!(base == b'W' || base == b'S', "cheek at ({x}, {y})");

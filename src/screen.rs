@@ -8,6 +8,7 @@
 
 use core::fmt::Write as _;
 
+use embedded_graphics::draw_target::DrawTargetExt;
 use embedded_graphics::geometry::Dimensions;
 use embedded_graphics::mono_font::ascii::{FONT_10X20, FONT_5X8, FONT_6X10, FONT_7X13};
 use embedded_graphics::mono_font::{MonoFont, MonoTextStyle};
@@ -28,16 +29,19 @@ use ui::{backdrop, heart as heart_shape, theme};
 
 use crate::event::Effects;
 use crate::fonts::{PRESS_START, VT323};
-use crate::moment::{stage, Moment, Stage};
+use crate::gallery::{self, Hop, Slot};
+use crate::menu::{self, Tile, DOCK, HOME_BUTTON};
+use crate::moment::{stage, Eyes as PupEyes, Facing, Moment, Mouth as PupMouth, Pup, Stage};
 use crate::stagecraft;
 use crate::state::{
     Model, Scene, MAX_DODGES, NEXT_BUTTON, PHOTO_CARD, RESTART_BUTTON, SCREEN_W, SLIDESHOW_CARD,
 };
-use crate::story::{full_mask, Content, CHAPTERS, ENDING, FINALE, TRACE};
+use crate::story::{full_mask, Content, CHAPTERS, ENDING, FINALE, GALLERY, MENU, TRACE};
 use crate::trace::{self, DOTS, DOT_AT};
 use crate::warmth::{feel, Feel};
 use crate::{Point, Rect};
 use ui::places::{self, Place};
+use ui::sprite::Stamp;
 
 /// How long a touch ripple grows, in milliseconds.
 const RIPPLE_MS: u32 = 450;
@@ -94,9 +98,9 @@ pub fn sticker_spot(model: &Model, t_ms: u32) -> Option<(i16, i16)> {
 pub const DIM_OPACITY: u8 = 90;
 
 /// How much of the picture shows, from 0 (only the background pink) to 255,
-/// for the LCD controller's layer fade. The intro fades in: at power-on and
-/// whenever the story goes back to the beginning. The other scenes open with
-/// the heart wipe instead.
+/// for the LCD controller's layer fade. The menu fades in: at power-on and
+/// whenever the board goes back to it. The other scenes open with the heart
+/// wipe instead.
 pub fn opacity(model: &Model, t_ms: u32) -> u8 {
     let since = t_ms.wrapping_sub(model.scene_start_ms);
     // Finale slides after the first fade in quickly, one into the next.
@@ -104,7 +108,7 @@ pub fn opacity(model: &Model, t_ms: u32) -> u8 {
         let p = since.min(SLIDE_FADE_MS) * 255 / SLIDE_FADE_MS;
         return u8::try_from(p).unwrap_or(u8::MAX);
     }
-    if model.scene != Scene::Intro {
+    if model.scene != Scene::Menu {
         return u8::MAX;
     }
     if since >= FADE_MS {
@@ -196,6 +200,10 @@ fn running(start: u32, now: u32, length: u32) -> Option<u32> {
 /// The mood of the dog in each scene.
 fn mood(model: &Model, t_ms: u32) -> Mood {
     match model.scene {
+        // Sitting quietly in the dock, blinking now and then.
+        Scene::Menu => Mood::Idle,
+        // Tongue out and wagging between hops (see `Painter::prepare_with`).
+        Scene::Gallery => Mood::Happy,
         Scene::Intro => match model.attracting_for(t_ms) {
             // Untouched for a while: jump around, then bounce, again and again.
             Some(a) if a % ATTRACT_CYCLE_MS < ATTRACT_JUMP_MS => Mood::Cheer,
@@ -251,9 +259,9 @@ fn story_stage(model: &Model, cues: &Cues, t_ms: u32) -> Option<Stage> {
     Some(stage(&moment, since))
 }
 
-/// Where the dog sits right now, and how big each sprite pixel is.
-fn dog_place(model: &Model) -> (GPoint, u32) {
-    let (x, y, scale) = model.dog_spot();
+/// Where the dog sits at `t_ms`, and how big each sprite pixel is.
+fn dog_place(model: &Model, t_ms: u32) -> (GPoint, u32) {
+    let (x, y, scale) = model.dog_spot_at(t_ms);
     (GPoint::new(i32::from(x), i32::from(y)), u32::from(scale))
 }
 
@@ -288,7 +296,25 @@ pub struct Painter {
     stage: Option<Stage>,
     /// The background this frame.
     place: Place,
+    /// In the gallery: where the dog is in its hopping this frame.
+    hop: Hop,
+    /// In the gallery: `(sin, cos)` of how far the carriages' wheels and
+    /// the engine's have turned.
+    wheels: [(i16, i16); 2],
 }
+
+/// A dog standing still (outside the gallery).
+const NO_HOP: Hop = Hop {
+    x: 0,
+    lift: 0,
+    airborne: false,
+};
+/// Radius of a carriage's wheels, in pixels.
+const CAR_WHEEL_R: i32 = 11;
+/// Screen pixels per art pixel for the engine.
+const ENGINE_SCALE: i32 = 4;
+/// The engine's top edge: its wheels sit on the rail.
+const ENGINE_TOP: i32 = gallery::RAIL_Y - 36 * ENGINE_SCALE;
 
 impl Default for Painter {
     fn default() -> Self {
@@ -312,6 +338,8 @@ impl Painter {
             secret: None,
             stage: None,
             place: Place::Pink,
+            hop: NO_HOP,
+            wheels: [(0, 32_767); 2],
         }
     }
 
@@ -363,11 +391,30 @@ impl Painter {
         self.t_ms = t_ms;
         backdrop::render(t_ms, &mut self.glyphs);
         let since = t_ms.wrapping_sub(model.scene_start_ms);
-        let pose = match model.petted_for(t_ms) {
+        self.hop = if model.scene == Scene::Gallery {
+            gallery::hop(since)
+        } else {
+            NO_HOP
+        };
+        let mut pose = match model.petted_for(t_ms) {
             // Petted: heart eyes and a fast wag for a moment.
             Some(petted) => mascot::pose(Mood::Love, petted),
             None => mascot::pose(mood(model, t_ms), since),
         };
+        if self.hop.airborne && model.petted_for(t_ms).is_none() {
+            // Mid-hop: happy eyes, tongue out, the tail up.
+            pose.eyes = mascot::Eyes::Happy;
+            pose.mouth = mascot::Mouth::Tongue;
+            pose.tail = Some(0);
+            pose.lift = 0;
+        }
+        // The wheels roll along the rail: a turn for every 2 pi r travelled.
+        let travelled = u32::try_from(gallery::travelled(since)).unwrap_or(0);
+        for (w, r) in self.wheels.iter_mut().zip([CAR_WHEEL_R, 5 * ENGINE_SCALE]) {
+            let per_turn = 2 * 314 * u32::try_from(r).unwrap_or(1);
+            let turn = (u64::from(travelled) * 100 * 65_536 / u64::from(per_turn)) & 0xffff;
+            *w = trig.sin_cos(u16::try_from(turn).unwrap_or(0));
+        }
         mascot::render(&pose, &mut self.dog);
         self.lift = pose.lift;
         self.lean = pose.dx;
@@ -395,6 +442,8 @@ impl Painter {
             places::draw(target, self.place, self.t_ms)?;
         }
         match self.model.scene {
+            Scene::Menu => self.menu(target)?,
+            Scene::Gallery => self.gallery(target)?,
             Scene::Intro => self.intro(target)?,
             Scene::Story {
                 chapter,
@@ -408,7 +457,7 @@ impl Painter {
         }
         // On story pages the dogs are on the stage instead.
         if self.stage.is_none() {
-            let (at, scale) = dog_place(&self.model);
+            let (at, scale) = dog_place(&self.model, self.t_ms);
             self.dog_shadow(target, at, scale)?;
             self.draw_dog(target, at, scale)?;
             self.pet_hearts(target)?;
@@ -427,8 +476,8 @@ impl Painter {
     /// scene landed (or the middle of the screen), slowly at first and then
     /// quickly, until it covers the whole screen.
     fn wipe(&self) -> Option<(GPoint, i32)> {
-        // The intro fades in instead, and so do finale slides after the first.
-        if self.model.scene == Scene::Intro
+        // The menu fades in instead, and so do finale slides after the first.
+        if self.model.scene == Scene::Menu
             || matches!(self.model.scene, Scene::Finale { slide } if slide > 0)
         {
             return None;
@@ -485,19 +534,22 @@ impl Painter {
     /// A soft shadow on the ground under the dog: two ellipses, a light one
     /// and a darker one inside it, a little to the right as if lit from the
     /// upper left. When the dog jumps the shadow shrinks and fades, and it
-    /// follows the dog's shiver.
+    /// follows the dog's shiver. In the gallery it stays on the ground while
+    /// the dog hops, shrinking the higher the dog goes.
     fn dog_shadow<D>(&self, target: &mut D, origin: GPoint, scale: u32) -> Result<(), D::Error>
     where
         D: DrawTarget<Color = Rgb565>,
     {
         let s = to_i32_u(scale);
         let lift = i32::from(self.lift.min(mascot::HEADROOM));
-        // In sprite pixels: 26 wide and 5 tall standing, 4 and 1 smaller per
-        // pixel of lift.
-        let w = (26 - 4 * lift) * s;
-        let h = (5 - lift).max(2) * s;
+        let hop = self.hop.lift;
+        let full = 2 * gallery::HOP_PX;
+        // In sprite pixels: 30 wide and 6 tall standing, 4 and 1 smaller per
+        // pixel of lift, and down to half the size at the top of a hop.
+        let w = (30 - 4 * lift) * s * (full - hop) / full;
+        let h = ((6 - lift).max(2) * s * (full - hop) / full).max(2);
         let cx = origin.x + (mascot::MIDDLE_X + i32::from(self.lean)) * s + s;
-        let ground = origin.y + to_i32(mascot::H) * s;
+        let ground = origin.y + to_i32(mascot::H) * s + hop;
         let ellipse = |w: i32, h: i32| {
             Ellipse::new(
                 GPoint::new(cx - w / 2, ground - h / 2),
@@ -512,7 +564,7 @@ impl Painter {
             .into_styled(PrimitiveStyle::with_fill(theme::SHADOW))
             .draw(target)?;
         // High in a jump, only the faint outer shadow is left.
-        if lift < 3 {
+        if lift < 3 && hop < gallery::HOP_PX / 2 {
             ellipse(w, h)
                 .into_styled(PrimitiveStyle::with_fill(theme::DOG_SHADOW))
                 .draw(target)?;
@@ -553,6 +605,7 @@ impl Painter {
     where
         D: DrawTarget<Color = Rgb565>,
     {
+        home_button(target)?;
         let center = (RIGHT_COLUMN_X + i32::from(SCREEN_W)) / 2;
         pixel_text_centered(target, INTRO_TITLE, center, 70, 3, theme::TEXT)?;
         let button = Rect::new(to_i16(center - 70), 140, 140, 48);
@@ -1048,20 +1101,7 @@ impl Painter {
         }
 
         // Hearts float up the right side, each at its own pace, spinning.
-        for (k, &spin) in (0u32..).zip(self.spin.iter()) {
-            let h = hash(k.wrapping_mul(0x9e37_79b9) ^ 0x51);
-            let period = 3_200 + h % 2_800;
-            let phase = (self.t_ms.wrapping_add(h)) % period;
-            let x = RIGHT_COLUMN_X + 10 + to_i32_u(h / 7 % 250);
-            let y = 290 - to_i32_u(phase * 330 / period);
-            let size = 7 + to_i32_u(h / 13 % 7);
-            let color = if k % 3 == 0 {
-                theme::TILE
-            } else {
-                theme::HEART
-            };
-            spinning_heart(target, GPoint::new(x, y), size, spin, color)?;
-        }
+        self.floating_hearts(target, RIGHT_COLUMN_X + 10, 250)?;
 
         let center = (RIGHT_COLUMN_X + i32::from(SCREEN_W)) / 2;
         let room = i32::from(SCREEN_W) - RIGHT_COLUMN_X - 10;
@@ -1113,6 +1153,332 @@ impl Painter {
             Some((theme::ICON, 3)),
         )?;
         label(target, RESTART_BUTTON, RESTART_LABEL, theme::ICON)
+    }
+
+    /// Hearts floating up the screen, each at its own pace and spinning, in
+    /// a band `span` pixels wide from `left`.
+    fn floating_hearts<D>(&self, target: &mut D, left: i32, span: u32) -> Result<(), D::Error>
+    where
+        D: DrawTarget<Color = Rgb565>,
+    {
+        for (k, &spin) in (0u32..).zip(self.spin.iter()) {
+            let h = hash(k.wrapping_mul(0x9e37_79b9) ^ 0x51);
+            let period = 3_200 + h % 2_800;
+            let phase = (self.t_ms.wrapping_add(h)) % period;
+            let x = left + to_i32_u(h / 7 % span.max(1));
+            let y = 290 - to_i32_u(phase * 330 / period);
+            let size = 7 + to_i32_u(h / 13 % 7);
+            let color = if k % 3 == 0 {
+                theme::TILE
+            } else {
+                theme::HEART
+            };
+            spinning_heart(target, GPoint::new(x, y), size, spin, color)?;
+        }
+        Ok(())
+    }
+
+    /// The home menu: the tiles (the story's pulsing gently to invite a
+    /// tap), and the dock along the bottom with the dog in it.
+    fn menu<D>(&self, target: &mut D) -> Result<(), D::Error>
+    where
+        D: DrawTarget<Color = Rgb565>,
+    {
+        for (i, tile) in menu::TILES.iter().enumerate() {
+            let r = menu::tile_rect(i);
+            match tile {
+                Tile::Story => self.story_tile(target, r)?,
+                Tile::Photos => self.photos_tile(target, r)?,
+                Tile::Empty => empty_tile(target, r)?,
+            }
+        }
+        self.dock(target)
+    }
+
+    /// A tile that opens something: a card with a little moving picture
+    /// and its name along the bottom. Returns where the picture goes.
+    fn live_tile<D>(&self, target: &mut D, r: Rect, name: &str) -> Result<Rect, D::Error>
+    where
+        D: DrawTarget<Color = Rgb565>,
+    {
+        shadow(target, r, 14)?;
+        rounded(target, r, 14, theme::POLAROID, Some((theme::MAUVE, 2)))?;
+        let picture = Rect::new(r.x + 6, r.y + 6, r.w - 12, r.h - 30);
+        rounded(target, picture, 9, theme::SURFACE, None)?;
+        let (cx, _) = center(r);
+        let label_y = i32::from(r.y + r.h) - 20;
+        text_centered(target, name, cx, label_y, &FONT_7X13, theme::TEXT)?;
+        Ok(picture)
+    }
+
+    /// The story's tile: him and her stepping toward each other under a
+    /// bobbing heart, with a soft ring pulsing round the tile.
+    fn story_tile<D>(&self, target: &mut D, r: Rect) -> Result<(), D::Error>
+    where
+        D: DrawTarget<Color = Rgb565>,
+    {
+        let pulse = to_i16(triangle(self.since(), 1_200, 4));
+        ring(target, grow(r, 3 + pulse), 18, theme::TILE, 3)?;
+        let picture = self.live_tile(target, r, MENU.story)?;
+        let mut inside = target.clipped(&rect(picture));
+        let t = self.t_ms;
+        let (cx, _) = center(picture);
+        let near = triangle(t, 2_400, 8);
+        let feet = i32::from(picture.y + picture.h) - 2;
+        let step = (t / 260).is_multiple_of(2);
+        let pup = |x: i32, facing: Facing, her: bool, step: bool| Pup {
+            x,
+            y: feet,
+            facing,
+            step,
+            lift: 0,
+            eyes: PupEyes::Open,
+            mouth: PupMouth::Smile,
+            blush: her,
+            wear: 0,
+            her,
+        };
+        stagecraft::pup_at(
+            &mut inside,
+            &pup(cx - 32 + near, Facing::Right, false, step),
+            2,
+        )?;
+        stagecraft::pup_at(
+            &mut inside,
+            &pup(cx + 32 - near, Facing::Left, true, !step),
+            2,
+        )?;
+        let bob = triangle(t, 1_000, 4);
+        let at = GPoint::new(cx - 11, i32::from(picture.y) + 1 + bob);
+        Stamp::at(at, 2).art(&mut inside, &ui::art::PROP_HEART, 0, 0)
+    }
+
+    /// The gallery's tile: little polaroids of the photos sliding by.
+    fn photos_tile<D>(&self, target: &mut D, r: Rect) -> Result<(), D::Error>
+    where
+        D: DrawTarget<Color = Rgb565>,
+    {
+        const SIDE: u16 = 34;
+        const STEP: u32 = 48;
+        let picture = self.live_tile(target, r, MENU.photos)?;
+        let mut inside = target.clipped(&rect(picture));
+        // 16 pixels a second, one card every three seconds.
+        let gone = self.t_ms / 62;
+        let slid = to_i32_u(gone % STEP);
+        let first = usize::try_from(gone / STEP).unwrap_or(0);
+        let top = i32::from(picture.y) + (i32::from(picture.h) - 46) / 2;
+        for k in 0..4 {
+            let x = i32::from(picture.x) + 4 + to_i32(k) * to_i32_u(STEP) - slid;
+            let card = Rect::new(to_i16(x), to_i16(top), 42, 46);
+            rounded(
+                &mut inside,
+                card,
+                3,
+                theme::POLAROID,
+                Some((theme::MAUVE, 1)),
+            )?;
+            let at = GPoint::new(x + 4, top + 4);
+            match self.gallery_photo(first + k) {
+                Some(p) => p.draw_sized(&mut inside, at, SIDE, 15)?,
+                None => heart(&mut inside, at + GPoint::new(10, 11), 3, theme::TILE)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// The dock along the bottom of the menu: the dog sits on the left (it
+    /// is drawn with the other scenes' dogs), how long it has been in the
+    /// middle, and a heart beating on the right.
+    fn dock<D>(&self, target: &mut D) -> Result<(), D::Error>
+    where
+        D: DrawTarget<Color = Rgb565>,
+    {
+        shadow(target, DOCK, 16)?;
+        rounded(target, DOCK, 16, theme::SURFACE, Some((theme::MAUVE, 2)))?;
+        let cx = i32::from(DOCK.x) + i32::from(DOCK.w) / 2 + 10;
+        let top = i32::from(DOCK.y);
+        match together_line(self.model.today) {
+            Some(line) => {
+                let color = if line.as_str().starts_with("happy") {
+                    theme::HEART
+                } else {
+                    theme::ICON
+                };
+                let at = GPoint::new(cx - text_width(line.as_str(), &VT323) / 2, top + 9);
+                font_text(target, line.as_str(), at, &VT323, 1, color)?;
+            }
+            None => pixel_text_centered(target, "hello!", cx, top + 13, 2, theme::ICON)?,
+        }
+        let hint = "tap a tile to open it";
+        text_centered(target, hint, cx, top + 35, &FONT_6X10, theme::MUTED)?;
+        // A heart beating, as the red LED does in the story.
+        let size = if crate::leds::heartbeat(self.t_ms, 1_200) > 128 {
+            4
+        } else {
+            3
+        };
+        let (hx, hy) = (i32::from(DOCK.x + DOCK.w) - 42, top + 29);
+        let at = GPoint::new(hx - to_i32_u(5 * size) / 2, hy - to_i32_u(4 * size) / 2);
+        heart(target, at, size, theme::HEART)
+    }
+
+    /// How many photos the gallery has: the album's, if the board has one,
+    /// else the ones the story bakes in.
+    fn gallery_count(&self) -> usize {
+        match self.album {
+            Some(_) if self.model.album > 0 => usize::from(self.model.album),
+            _ => GALLERY.len(),
+        }
+    }
+
+    /// Photo `i` of the gallery, counting round again past the last.
+    fn gallery_photo(&self, i: usize) -> Option<Photo> {
+        let n = self.gallery_count();
+        let i = i.checked_rem(n)?;
+        match self.album {
+            Some(_) if self.model.album > 0 => self.album_photo(u32::try_from(i).ok()?),
+            _ => GALLERY.get(i).map(|p| **p),
+        }
+    }
+
+    /// The photo gallery: hearts and sparkles drift about, a little engine
+    /// pulls the photos by as polaroid carriages, and the dog (drawn after,
+    /// in front) hops along the ground.
+    fn gallery<D>(&self, target: &mut D) -> Result<(), D::Error>
+    where
+        D: DrawTarget<Color = Rgb565>,
+    {
+        self.floating_hearts(target, 10, 460)?;
+        self.sparkles(target)?;
+        rail(target)?;
+        let n = self.gallery_count();
+        let cars = gallery::cars(n);
+        let travelled = gallery::travelled(self.since());
+        for j in 0..gallery::slots(cars) {
+            let x = gallery::slot_x(j, cars, travelled);
+            if x >= i32::from(SCREEN_W) || x + gallery::PITCH <= 0 {
+                continue;
+            }
+            match gallery::slot(j, cars) {
+                Slot::Engine => self.engine(target, x)?,
+                Slot::Car(c) => self.carriage(target, x, c, n)?,
+                Slot::Gap => {}
+            }
+        }
+        home_button(target)?;
+        pixel_text_centered(target, MENU.photos, 240, 12, 2, theme::TEXT)?;
+        let mut count = Line::new();
+        let _ = match n {
+            1 => write!(count, "1 photo"),
+            n => write!(count, "{n} photos"),
+        };
+        let at = GPoint::new(470 - text_width(count.as_str(), &VT323), 8);
+        font_text(target, count.as_str(), at, &VT323, 1, theme::MUTED)
+    }
+
+    /// Sparkles that twinkle up and go out here and there, somewhere new
+    /// each time.
+    fn sparkles<D>(&self, target: &mut D) -> Result<(), D::Error>
+    where
+        D: DrawTarget<Color = Rgb565>,
+    {
+        for k in 0..7u32 {
+            let h = hash(k.wrapping_mul(0x85eb_ca6b) ^ 0x2f);
+            let period = 1_800 + h % 1_400;
+            let t = self.t_ms.wrapping_add(h);
+            let phase = t % period;
+            if phase >= 700 {
+                continue;
+            }
+            let spot = hash(h ^ (t / period).wrapping_mul(0x9e37_79b9));
+            let at = GPoint::new(4 + to_i32_u(spot % 460), 4 + to_i32_u(spot / 460 % 250));
+            let scale = if (200..500).contains(&phase) { 2 } else { 1 };
+            Stamp::at(at, scale).art(target, &ui::art::PROP_SPARKLE, 0, 0)?;
+        }
+        Ok(())
+    }
+
+    /// The engine at the front of the train, its wheels turning and little
+    /// hearts puffing from its funnel.
+    fn engine<D>(&self, target: &mut D, x: i32) -> Result<(), D::Error>
+    where
+        D: DrawTarget<Color = Rgb565>,
+    {
+        let s = ENGINE_SCALE;
+        let art = &ui::art::ENGINE;
+        Stamp::at(GPoint::new(x, ENGINE_TOP), s.unsigned_abs()).art(target, art, 0, 0)?;
+        for (cx, cy, r) in ui::art::ENGINE_WHEELS {
+            let at = GPoint::new(x + cx * s + s / 2, ENGINE_TOP + cy * s + s / 2);
+            wheel(target, at, r * s, self.wheels[1])?;
+        }
+        // Puffs of smoke: hearts drifting up and back from the funnel.
+        let (fx, fy) = ui::art::ENGINE_FUNNEL;
+        let (ox, oy) = (x + fx * s, ENGINE_TOP + fy * s);
+        for k in 0..4u32 {
+            let age = (self.t_ms + k * 450) % 1_800;
+            let a = to_i32_u(age);
+            let at = GPoint::new(ox + a * 50 / 1_800, oy - 10 - a * 60 / 1_800);
+            let color = if age < 900 { theme::HEART } else { theme::TILE };
+            heart(target, at, 2 + age / 700, color)?;
+        }
+        Ok(())
+    }
+
+    /// Carriage `c` of a train carrying `n` photos, its left edge at `x`: a
+    /// polaroid of its photo on two wheels, coupled to the one in front.
+    fn carriage<D>(&self, target: &mut D, x: i32, c: usize, n: usize) -> Result<(), D::Error>
+    where
+        D: DrawTarget<Color = Rgb565>,
+    {
+        use gallery::{CAR_BOTTOM, CAR_H, CAR_W, PHOTO_INSET, PHOTO_SIDE, PITCH, RAIL_Y};
+        let top = CAR_BOTTOM - CAR_H;
+        let gap = PITCH - CAR_W;
+        let link = Rectangle::new(
+            GPoint::new(x - gap, CAR_BOTTOM - 18),
+            Size::new(to_u32_i(gap), 4),
+        );
+        if visible(target, &link) {
+            target.fill_solid(&link, theme::TEXT)?;
+        }
+        let card = Rect::new(to_i16(x), to_i16(top), to_i16(CAR_W), to_i16(CAR_H));
+        shadow(target, card, 4)?;
+        rounded(target, card, 4, theme::POLAROID, Some((theme::MAUVE, 1)))?;
+        let at = GPoint::new(x + PHOTO_INSET, top + PHOTO_INSET);
+        match self.gallery_photo(c) {
+            Some(p) => p.draw_sized(target, at, PHOTO_SIDE, 15)?,
+            None => {
+                let side = u32::from(PHOTO_SIDE);
+                let blank = Rectangle::new(at, Size::new(side, side));
+                if visible(target, &blank) {
+                    target.fill_solid(&blank, theme::TILE)?;
+                }
+                heart(target, at + GPoint::new(44, 48), 8, theme::POLAROID)?;
+            }
+        }
+        if n > 0 {
+            let mut label = Line::new();
+            let _ = write!(label, "{} / {n}", c % n + 1);
+            let below = top + PHOTO_INSET + i32::from(PHOTO_SIDE) + 2;
+            let lx = x + CAR_W / 2 - text_width(label.as_str(), &VT323) / 2;
+            font_text(
+                target,
+                label.as_str(),
+                GPoint::new(lx, below),
+                &VT323,
+                1,
+                theme::MUTED,
+            )?;
+        }
+        // A strip of tape over the top, as on the story's polaroids.
+        let tape = Rectangle::new(GPoint::new(x + CAR_W / 2 - 20, top - 6), Size::new(40, 13));
+        if visible(target, &tape) {
+            target.fill_solid(&tape, theme::TILE)?;
+        }
+        for wx in [x + 32, x + CAR_W - 32] {
+            let at = GPoint::new(wx, RAIL_Y - CAR_WHEEL_R);
+            wheel(target, at, CAR_WHEEL_R, self.wheels[0])?;
+        }
+        Ok(())
     }
 
     /// "tap me!" in a bubble over the dog's head, bobbing, while the dog
@@ -1197,8 +1563,8 @@ impl Painter {
         let Some(age) = self.model.petted_for(self.t_ms) else {
             return Ok(());
         };
-        let dog = self.model.dog_rect();
-        let (_, _, scale) = self.model.dog_spot();
+        let dog = self.model.dog_rect_at(self.t_ms);
+        let (_, _, scale) = self.model.dog_spot_at(self.t_ms);
         let size = u32::from(scale.max(2)) - 1;
         let cx = i32::from(dog.x) + i32::from(dog.w) / 2;
         let head = i32::from(dog.y) + i32::from(dog.h) / 6;
@@ -1356,8 +1722,11 @@ where
 /// The intro's line about the two of you: "day 652 of us", or "happy
 /// anniversary! (1 year)" on the day. `None` without a date or a start date.
 fn together_line(today: Option<crate::calendar::Date>) -> Option<Line> {
-    let since = crate::calendar::TOGETHER_SINCE?;
-    let today = today?;
+    days_line(crate::calendar::TOGETHER_SINCE?, today?)
+}
+
+/// [`together_line`] for two who have been together since `since`.
+fn days_line(since: crate::calendar::Date, today: crate::calendar::Date) -> Option<Line> {
     let mut line = Line::new();
     match crate::calendar::anniversary(since, today) {
         Some(1) => write!(line, "happy anniversary! (1 year)").ok()?,
@@ -1472,6 +1841,123 @@ where
     RoundedRectangle::with_equal_corners(area, Size::new(radius, radius))
         .into_styled(PrimitiveStyle::with_stroke(color, width))
         .draw(target)
+}
+
+/// A color of the sprite palette (see `ui::theme::sprite_rgb`).
+fn sprite_color(c: u8) -> Rgb565 {
+    ui::sprite::color(c).unwrap_or(theme::TEXT)
+}
+
+/// An empty slot on the menu, waiting for something new: a faint card with
+/// a faint heart.
+fn empty_tile<D>(target: &mut D, r: Rect) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    rounded(target, r, 14, theme::BACKGROUND, Some((theme::MAUVE, 2)))?;
+    let (cx, cy) = center(r);
+    heart(target, GPoint::new(cx - 7, cy - 6), 3, theme::MAUVE)
+}
+
+/// The Home button, back to the menu: a pill with a little house in it.
+fn home_button<D>(target: &mut D) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let r = HOME_BUTTON;
+    if !visible(target, &with_stroke(rect(lowered(r, 4)), 2)) {
+        return Ok(());
+    }
+    pill_shadow(target, r)?;
+    pill(target, r, theme::SURFACE, Some((theme::ICON, 2)))?;
+    let (x, y) = (i32::from(r.x) + 11, i32::from(r.y) + 6);
+    let fill = PrimitiveStyle::with_fill(theme::ICON);
+    Triangle::new(
+        GPoint::new(x - 1, y + 6),
+        GPoint::new(x + 7, y - 1),
+        GPoint::new(x + 15, y + 6),
+    )
+    .into_styled(fill)
+    .draw(target)?;
+    target.fill_solid(
+        &Rectangle::new(GPoint::new(x + 2, y + 6), Size::new(11, 8)),
+        theme::ICON,
+    )?;
+    target.fill_solid(
+        &Rectangle::new(GPoint::new(x + 6, y + 9), Size::new(3, 5)),
+        theme::SURFACE,
+    )?;
+    let middle = i32::from(r.y) + (i32::from(r.h) - 13) / 2;
+    text(
+        target,
+        "Home",
+        GPoint::new(x + 21, middle),
+        &FONT_7X13,
+        theme::ICON,
+    )
+}
+
+/// The rail the gallery's train runs on, right across the screen, over a
+/// row of sleepers.
+fn rail<D>(target: &mut D) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let y = gallery::RAIL_Y;
+    let area = Rectangle::new(
+        GPoint::new(0, y),
+        Size::new(u32::from(SCREEN_W.unsigned_abs()), 8),
+    );
+    if !visible(target, &area) {
+        return Ok(());
+    }
+    for k in 0..i32::from(SCREEN_W) / 24 + 1 {
+        let tie = Rectangle::new(GPoint::new(k * 24 + 4, y + 2), Size::new(14, 6));
+        target.fill_solid(&tie, theme::DOG_SHADOW)?;
+    }
+    let width = u32::from(SCREEN_W.unsigned_abs());
+    target.fill_solid(
+        &Rectangle::new(GPoint::new(0, y), Size::new(width, 3)),
+        theme::TEXT,
+    )
+}
+
+/// A filled circle of radius `r` round `c`.
+fn disc<D>(target: &mut D, c: GPoint, r: i32, color: Rgb565) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    Circle::new(c - GPoint::new(r, r), to_u32_i(2 * r + 1))
+        .into_styled(PrimitiveStyle::with_fill(color))
+        .draw(target)
+}
+
+/// A wheel of radius `r` round `c`, turned by the angle whose `(sin, cos)`
+/// is `turn` (counter-clockwise, as a wheel rolling left turns): a dark
+/// rim, a grey disc, two spokes and a gold hub.
+fn wheel<D>(target: &mut D, c: GPoint, r: i32, turn: (i16, i16)) -> Result<(), D::Error>
+where
+    D: DrawTarget<Color = Rgb565>,
+{
+    let side = to_u32_i(2 * r + 1);
+    if !visible(
+        target,
+        &Rectangle::new(c - GPoint::new(r, r), Size::new(side, side)),
+    ) {
+        return Ok(());
+    }
+    disc(target, c, r, theme::TEXT)?;
+    disc(target, c, r - 3, sprite_color(b'A'))?;
+    let reach = r - 3;
+    let dx = i32::from(turn.1) * reach / 32_767;
+    let dy = -i32::from(turn.0) * reach / 32_767;
+    let spoke = PrimitiveStyle::with_stroke(theme::TEXT, 2);
+    for (ax, ay) in [(dx, dy), (-dy, dx)] {
+        Segment::new(c - GPoint::new(ax, ay), c + GPoint::new(ax, ay))
+            .into_styled(spoke)
+            .draw(target)?;
+    }
+    disc(target, c, (r / 4).max(2), sprite_color(b'V'))
 }
 
 /// A heart of `size` turned by the angle whose `(sin, cos)` is `spin`,
@@ -1898,7 +2384,8 @@ mod tests {
         out
     }
 
-    /// The real story played through `update` to each scene.
+    /// The real story played through `update` to each scene, from the menu,
+    /// and the gallery.
     fn scenes() -> Vec<(Model, Cues)> {
         let story = Content;
         let mut rng = XorShift32::new(3);
@@ -1915,6 +2402,31 @@ mod tests {
              cues: &mut Cues,
              x: i16,
              y: i16| send(m, cues, Event::Touch(TouchEvent::Down(Point::new(x, y))));
+        let tile = |t: Tile| menu::tile_rect(menu::index_of(t).unwrap());
+        // The gallery, then back home.
+        let photos = tile(Tile::Photos);
+        tap(&mut send, &mut m, &mut cues, photos.x + 9, photos.y + 9);
+        assert_eq!(m.scene, Scene::Gallery);
+        out.push((m, cues));
+        tap(
+            &mut send,
+            &mut m,
+            &mut cues,
+            HOME_BUTTON.x + 9,
+            HOME_BUTTON.y + 9,
+        );
+        assert_eq!(m.scene, Scene::Menu);
+        // The story's tile opens the intro.
+        let story_tile = tile(Tile::Story);
+        tap(
+            &mut send,
+            &mut m,
+            &mut cues,
+            story_tile.x + 9,
+            story_tile.y + 9,
+        );
+        assert_eq!(m.scene, Scene::Intro);
+        out.push((m, cues));
         tap(&mut send, &mut m, &mut cues, 240, 136);
         out.push((m, cues));
         let r = story.hotspot_rect(0, 0);
@@ -2084,8 +2596,8 @@ mod tests {
     }
 
     #[test]
-    fn the_intro_fades_in_and_other_scenes_do_not() {
-        let mut r = Rig::new();
+    fn the_menu_fades_in_and_other_scenes_do_not() {
+        let mut r = Rig::at_menu();
         assert_eq!(opacity(&r.m, 0), 0, "power-on starts from the pink");
         let mut last = 0;
         for t in (0..=FADE_MS).step_by(30) {
@@ -2095,8 +2607,10 @@ mod tests {
         }
         assert_eq!(opacity(&r.m, FADE_MS), 255);
         assert_eq!(opacity(&r.m, FADE_MS * 10), 255);
-        r.tap(1, 1);
-        assert_eq!(opacity(&r.m, r.m.now_ms), 255, "the story uses the wipe");
+        r.tap_tile(Tile::Story);
+        assert_eq!(opacity(&r.m, r.m.now_ms), 255, "the intro uses the wipe");
+        r.tap(300, 30);
+        assert_eq!(opacity(&r.m, r.m.now_ms), 255, "and so does the story");
     }
 
     #[test]
@@ -2141,7 +2655,7 @@ mod tests {
     #[test]
     fn an_untouched_intro_gets_the_dog_playing_for_attention() {
         use crate::state::ATTRACT_AFTER_MS;
-        let m = Model::new(0);
+        let m = Model::on(Scene::Intro, 0);
         let mut p = Painter::new();
         // The bubble's text is the icon pink, which the intro otherwise only
         // uses for the Open button on the right.
@@ -2225,7 +2739,7 @@ mod tests {
             .find(|&c| story.has_photo(c))
             .expect("the default story has a photo");
         let mut rng = XorShift32::new(5);
-        let mut m = Model::new(0);
+        let mut m = Model::on(Scene::Intro, 0);
         let mut tap = |m: &mut Model, x: i16, y: i16| {
             update(
                 m,
@@ -2311,20 +2825,27 @@ mod tests {
     #[test]
     fn the_intro_counts_the_days_and_remembers_the_anniversary() {
         use crate::calendar::{Date, TOGETHER_SINCE};
-        let since = TOGETHER_SINCE.expect("the default story has a start date");
-        assert!(together_line(None).is_none(), "no clock, no line");
-        let next_day = Date::new(since.year, since.month, since.day + 1).unwrap();
+        // A start date of its own, so this holds for any story.
+        let since = Date::new(2024, 2, 14).unwrap();
+        let line = |y, m, d| days_line(since, Date::new(y, m, d).unwrap());
+        assert_eq!(line(2024, 2, 15).unwrap().as_str(), "day 2 of us");
         assert_eq!(
-            together_line(Some(next_day)).unwrap().as_str(),
-            "day 2 of us"
-        );
-        let year_on = Date::new(since.year + 1, since.month, since.day).unwrap();
-        assert_eq!(
-            together_line(Some(year_on)).unwrap().as_str(),
+            line(2025, 2, 14).unwrap().as_str(),
             "happy anniversary! (1 year)"
         );
-        let before = Date::new(since.year - 1, 1, 1).unwrap();
-        assert!(together_line(Some(before)).is_none(), "not yet together");
+        assert_eq!(
+            line(2026, 2, 14).unwrap().as_str(),
+            "happy anniversary! (2 years)"
+        );
+        assert!(line(2023, 1, 1).is_none(), "not yet together");
+        // The story's own start date, if it has one: no clock, no line.
+        assert!(together_line(None).is_none(), "no clock, no line");
+        let today = Date::new(2099, 12, 31).unwrap();
+        assert_eq!(
+            together_line(Some(today)).is_some(),
+            TOGETHER_SINCE.is_some(),
+            "a line only with a start date"
+        );
     }
 
     #[test]
@@ -2371,7 +2892,7 @@ mod tests {
 
     #[test]
     fn the_dog_shivers_when_cold_and_sweats_when_hot() {
-        let mut m = Model::new(0);
+        let mut m = Model::on(Scene::Intro, 0);
         let t = 2_000;
         assert_eq!(mood(&m, t), Mood::Happy);
         m.celsius = Some(10);
@@ -2389,11 +2910,20 @@ mod tests {
 
     #[test]
     fn the_secret_takes_the_message_place_after_a_while() {
-        use crate::secret::{open, SoftAes};
+        use crate::secret::{open, Cipher, Sealed, SoftAes, MARK};
         use crate::story::SECRET;
-        let sealed = SECRET.expect("the default story has a secret");
-        let opened = open(&sealed, &mut SoftAes).expect("it opens");
-        assert!(!opened.as_str().is_empty());
+        // The story's own secret, if it has one, opens.
+        if let Some(sealed) = SECRET {
+            let opened = open(&sealed, &mut SoftAes).expect("it opens");
+            assert!(!opened.as_str().is_empty());
+        }
+        // A secret of its own, so this holds for any story.
+        let (key, iv) = ([7u8; 16], [1u8; 16]);
+        let mut bytes = MARK.to_vec();
+        bytes.extend_from_slice(b"only for you, after yes");
+        SoftAes.ctr(&key, &iv, &mut bytes);
+        let bytes: &'static [u8] = std::boxed::Box::leak(bytes.into_boxed_slice());
+        let opened = open(&Sealed { key, iv, bytes }, &mut SoftAes).expect("it opens");
 
         let mut r = Rig::new();
         r.play_to_question();
@@ -2427,7 +2957,7 @@ mod tests {
 
     #[test]
     fn the_dog_casts_a_shadow_that_shrinks_when_it_jumps() {
-        let m = Model::new(0);
+        let m = Model::on(Scene::Intro, 0);
         // The widest row of shadow under the dog (the dog itself covers the
         // shadow's upper half, so its width is what tells the size).
         let widest = |t: u32| {
@@ -2482,30 +3012,182 @@ mod tests {
     }
 
     #[test]
-    fn finale_slides_are_dreamy_and_float_their_props() {
-        let with_props = FINALE
-            .iter()
-            .position(|s| !s.props.is_empty())
-            .expect("the default finale has a slide with props");
-        let mut m = Model::new(0);
-        m.scene = Scene::Finale {
-            slide: to_u8(with_props),
-        };
+    fn finale_slides_show_their_place_and_float_their_props() {
+        use crate::moment::Prop;
         let mut p = Painter::new();
-        p.prepare(&m, &Cues::new(), 2_000);
-        assert_eq!(p.place, Place::Dream);
-        let f = full_frame(&p);
-        // The phone's screen blue only shows if the props are up.
+        // Each slide is drawn over its own place (dreamy unless it says).
+        for (i, s) in FINALE.iter().enumerate() {
+            let m = Model::on(Scene::Finale { slide: to_u8(i) }, 0);
+            p.prepare(&m, &Cues::new(), 2_000);
+            assert_eq!(p.place, s.place, "slide {i}");
+        }
+        // Props float round the words, beside a photo or not. A phone of its
+        // own, so this holds for any story: its screen blue shows.
         let blue = theme::to_raw(ui::sprite::color(b'I').unwrap());
-        assert!(f.iter().filter(|&&px| px == blue).count() > 20);
+        for photo in [false, true] {
+            let mut buf = vec![0u16; WIDTH * HEIGHT];
+            p.finale_props(
+                &mut Band::new(&mut buf, 0),
+                &[Prop::Phone, Prop::Heart],
+                photo,
+            )
+            .unwrap();
+            assert!(buf.iter().filter(|&&px| px == blue).count() > 20, "{photo}");
+        }
     }
 
     #[test]
-    fn the_intro_has_no_wipe() {
+    fn the_menu_has_no_wipe_and_its_tiles_open_through_one() {
+        let mut r = Rig::at_menu();
+        let mut p = Painter::new();
+        p.prepare(&r.m, &Cues::new(), 10);
+        assert!(p.wipe().is_none());
+        for tile in [Tile::Story, Tile::Photos] {
+            r.open_home();
+            let fx = r.tap_tile(tile);
+            let mut cues = Cues::new();
+            cues.record(&fx, r.m.now_ms);
+            p.prepare(&r.m, &cues, r.m.now_ms + WIPE_MS / 2);
+            let (center, _) = p.wipe().expect("a heart wipe");
+            let t = menu::tile_rect(menu::index_of(tile).unwrap());
+            let (cx, cy) = (i32::from(t.x + t.w / 2), i32::from(t.y + t.h / 2));
+            assert_eq!(center, GPoint::new(cx, cy), "from the tile tapped");
+        }
+    }
+
+    /// Pixels of `color` inside `r` of a frame.
+    fn count_in(frame: &[u16], r: Rect, color: Rgb565) -> usize {
+        let raw = theme::to_raw(color);
+        let (x0, y0) = (r.x as usize, r.y as usize);
+        (y0..y0 + r.h as usize)
+            .flat_map(|y| (x0..x0 + r.w as usize).map(move |x| y * WIDTH + x))
+            .filter(|&i| frame[i] == raw)
+            .count()
+    }
+
+    #[test]
+    fn the_menu_shows_the_live_tiles_the_empty_slots_and_the_dog_in_the_dock() {
         let m = Model::new(0);
         let mut p = Painter::new();
-        p.prepare(&m, &Cues::new(), 10);
-        assert!(p.wipe().is_none());
+        p.prepare(&m, &Cues::new(), 2_000);
+        let f = full_frame(&p);
+        let tile = |t: Tile| menu::tile_rect(menu::index_of(t).unwrap());
+        // The story's tile has the two dogs (white fur) on it.
+        let fur = theme::mascot_color(b'W').unwrap();
+        assert!(count_in(&f, tile(Tile::Story), fur) > 400);
+        // The photos' tile has little polaroids.
+        assert!(count_in(&f, tile(Tile::Photos), theme::POLAROID) > 1_500);
+        // An empty slot is a faint card.
+        let empty = tile(Tile::Empty);
+        assert!(count_in(&f, empty, theme::MAUVE) > 300);
+        assert_eq!(count_in(&f, empty, fur), 0);
+        // And the dog sits in the dock.
+        assert!(count_in(&f, DOCK, fur) > 400);
+    }
+
+    #[test]
+    fn the_intro_and_the_gallery_have_a_home_button() {
+        let mut r = Rig::at_menu();
+        let mut p = Painter::new();
+        r.tap_tile(Tile::Story);
+        p.prepare(&r.m, &Cues::new(), r.m.now_ms + WIPE_MS);
+        assert!(count_in(&full_frame(&p), HOME_BUTTON, theme::ICON) > 120);
+        r.open_home();
+        r.open_gallery();
+        p.prepare(&r.m, &Cues::new(), r.m.now_ms + WIPE_MS);
+        assert!(count_in(&full_frame(&p), HOME_BUTTON, theme::ICON) > 120);
+        r.open_home();
+        p.prepare(&r.m, &Cues::new(), r.m.now_ms + FADE_MS);
+        assert!(
+            count_in(&full_frame(&p), HOME_BUTTON, theme::ICON) < 20,
+            "not on the menu"
+        );
+    }
+
+    #[test]
+    fn the_gallery_train_carries_the_photos_across_the_screen() {
+        let mut r = Rig::at_menu();
+        r.open_gallery();
+        let t0 = r.m.now_ms + WIPE_MS;
+        let mut p = Painter::new();
+        let mut frame = |t: u32| {
+            p.prepare(&r.m, &Cues::new(), t);
+            full_frame(&p)
+        };
+        // The engine leads at first: its black funnel and chassis (a color
+        // nothing else in the gallery uses).
+        let boiler = sprite_color(b'X');
+        let first = frame(t0);
+        assert!(count(&first, boiler) > 500, "{}", count(&first, boiler));
+        // Once it has gone by, polaroids fill the screen.
+        let cars = gallery::cars(GALLERY.len());
+        let gone = (WIPE_MS..60_000)
+            .step_by(250)
+            .find(|&t| {
+                let x = gallery::slot_x(0, cars, gallery::travelled(t));
+                x + gallery::CAR_W < 0 || x >= 480
+            })
+            .expect("the engine leaves the screen");
+        let later = frame(r.m.now_ms + gone);
+        assert!(count(&later, theme::POLAROID) > 8_000);
+        assert!(count(&later, boiler) < count(&first, boiler) / 2);
+        // The train keeps moving.
+        assert_ne!(frame(t0 + 30_000), frame(t0 + 30_500));
+        // The rail runs right across.
+        let rail = Rect::new(0, to_i16(gallery::RAIL_Y), 480, 3);
+        assert!(count_in(&later, rail, theme::TEXT) > 1_000);
+    }
+
+    #[test]
+    fn the_gallery_rides_the_album_when_the_board_has_one() {
+        static ALBUM: [u8; 3 * crate::album::PHOTO_BYTES as usize] =
+            [0x1F; 3 * crate::album::PHOTO_BYTES as usize];
+        let mut r = Rig::at_menu();
+        r.m.album = 3;
+        r.open_gallery();
+        let t = r.m.now_ms + 30_000;
+        // Every album pixel is the bytes 0x1F 0x1F.
+        let photo_px = 0x1F1Fu16;
+        let mut with = Painter::with_album(&ALBUM);
+        with.prepare(&r.m, &Cues::new(), t);
+        assert_eq!(with.gallery_count(), 3);
+        let shown = full_frame(&with)
+            .iter()
+            .filter(|&&px| px == photo_px)
+            .count();
+        assert!(shown > 16_000, "the album's photos ride by: {shown}");
+        let mut without = Painter::new();
+        without.prepare(&r.m, &Cues::new(), t);
+        assert_eq!(
+            without.gallery_count(),
+            GALLERY.len(),
+            "else the story's own"
+        );
+    }
+
+    #[test]
+    fn the_gallery_dog_hops_about_and_its_shadow_stays_on_the_ground() {
+        let mut r = Rig::at_menu();
+        r.open_gallery();
+        let start = r.m.now_ms;
+        let mut p = Painter::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut highest = 0;
+        for t in (WIPE_MS..20_000).step_by(97) {
+            p.prepare(&r.m, &Cues::new(), start + t);
+            let (x, y, _) = r.m.dog_spot_at(start + t);
+            seen.insert(x / 40);
+            highest = highest.max(p.hop.lift);
+            // The shadow stays on the ground, wherever the dog is (just
+            // under the line where its paws stand, which hide the rest).
+            let f = full_frame(&p);
+            let ground = usize::try_from(crate::state::GALLERY_GROUND).unwrap() + 1;
+            let shade = theme::to_raw(theme::SHADOW);
+            let row = &f[ground * WIDTH..(ground + 1) * WIDTH];
+            assert!(row.contains(&shade), "at {t} ms the dog is at ({x}, {y})");
+        }
+        assert!(seen.len() >= 5, "it gets about: {seen:?}");
+        assert!(highest > 30, "and up: {highest}");
     }
 
     #[test]

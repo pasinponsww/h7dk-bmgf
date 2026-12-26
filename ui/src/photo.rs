@@ -44,15 +44,31 @@ impl Photo {
     where
         D: DrawTarget<Color = Rgb565>,
     {
+        self.draw_sized(target, at, self.size, developed)
+    }
+
+    /// [`Photo::draw`], shrunk or blown up to `side` pixels square: each
+    /// pixel drawn is the photo's pixel nearest to it.
+    pub fn draw_sized<D>(
+        &self,
+        target: &mut D,
+        at: Point,
+        side: u16,
+        developed: u8,
+    ) -> Result<(), D::Error>
+    where
+        D: DrawTarget<Color = Rgb565>,
+    {
         let size = usize::from(self.size);
-        if size == 0 || self.px.len() < size * size * 2 {
+        let side = usize::from(side);
+        if size == 0 || side == 0 || self.px.len() < size * size * 2 {
             return Ok(());
         }
         let clip = target.bounding_box();
         let clip_top = clip.top_left.y;
         let clip_bottom = clip_top + i32::try_from(clip.size.height).unwrap_or(0);
         let developed = developed.min(15);
-        for y in 0..size {
+        for y in 0..side {
             let py = at.y + i32::try_from(y).unwrap_or(i32::MAX);
             if py < clip_top {
                 continue;
@@ -60,8 +76,9 @@ impl Photo {
             if py >= clip_bottom {
                 break;
             }
-            let row = (0..size).map(|x| {
-                let color = self.pixel(y * size + x);
+            let from = y * size / side * size;
+            let row = (0..side).map(|x| {
+                let color = self.pixel(from + x * size / side);
                 let color = if developed == 15 {
                     color
                 } else {
@@ -108,6 +125,28 @@ mod tests {
         assert_eq!(buf[10], to_raw(Rgb565::BLUE));
         assert_eq!(buf[11], to_raw(Rgb565::WHITE));
         assert_eq!(buf.iter().filter(|&&v| v != 0).count(), 2);
+    }
+
+    #[test]
+    fn a_photo_can_be_drawn_bigger_or_smaller() {
+        let p = Photo::new(2, &PX);
+        let mut buf = vec![0u16; WIDTH * 4];
+        p.draw_sized(&mut Band::new(&mut buf, 0), Point::new(0, 0), 4, 15)
+            .unwrap();
+        // Each pixel becomes a 2 x 2 square.
+        assert_eq!(buf[1], to_raw(Rgb565::RED));
+        assert_eq!(buf[WIDTH + 1], to_raw(Rgb565::RED));
+        assert_eq!(buf[2], to_raw(Rgb565::GREEN));
+        assert_eq!(buf[3 * WIDTH + 3], to_raw(Rgb565::WHITE));
+        let mut small = vec![0u16; WIDTH];
+        p.draw_sized(&mut Band::new(&mut small, 0), Point::new(0, 0), 1, 15)
+            .unwrap();
+        assert_eq!(
+            small[0],
+            to_raw(Rgb565::RED),
+            "the top-left pixel stands for all"
+        );
+        assert_eq!(small.iter().filter(|&&v| v != 0).count(), 1);
     }
 
     #[test]

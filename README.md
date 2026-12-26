@@ -2,6 +2,12 @@
 
 A proposal story for the STM32H735G-DK touchscreen, written in embedded Rust.
 
+The board starts on a home menu of tiles. One opens the story (the "For you"
+intro, the chapters, the heart, the finale and the question); another opens a
+photo gallery, where a little engine pulls the photos by as polaroids while
+the dog hops about. A Home button on the intro and in the gallery goes back to
+the menu, and so does holding the blue button for a second.
+
 ## Setup on Windows
 
 Install Rust and the Visual Studio **Desktop development with C++** workload. Then open a new terminal and run:
@@ -30,7 +36,12 @@ cargo proj mbedded run     # Flash the board and show its log
 cargo proj mbedded attach  # Show the board log
 cargo proj mbedded reset   # Reset the board
 cargo proj mbedded detect  # Show the connected board
+cargo proj mbedded photos story/personal/photos   # Write a photo album to the board
 ```
+
+The album goes on the board's 64 MB external flash (it needs STM32CubeProgrammer,
+see `cargo proj mbedded photos --help`). The gallery and the celebration show it;
+without one, the gallery shows the photos the story already uses.
 
 Add `--help` to any command for more information.
 

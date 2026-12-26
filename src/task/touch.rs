@@ -6,6 +6,7 @@ use rng::Rng;
 
 use crate::event::Effects;
 use crate::gesture::Swipe;
+use crate::menu::{Tile, HOME_BUTTON};
 use crate::save::Resume;
 use crate::state::{
     Model, Power, Scene, DODGE_RADIUS, FLASH_MS, GIVE_UP_W, JUMP_TRIES, MAX_DODGES, NEXT_BUTTON,
@@ -39,6 +40,16 @@ pub(crate) fn on_down<S: Story, R: Rng>(
     m.last_touch_ms = m.now_ms;
     fx.ripple = Some(p);
     match m.scene {
+        Scene::Menu if m.dog_rect().contains(p) => pet(m, fx),
+        Scene::Menu => match crate::menu::tile_at(p) {
+            Some(Tile::Story) => open(m, Scene::Intro, fx),
+            Some(Tile::Photos) => open(m, Scene::Gallery, fx),
+            Some(Tile::Empty) | None => {}
+        },
+        Scene::Gallery if HOME_BUTTON.contains(p) => home(m, fx),
+        Scene::Gallery if m.dog_rect().contains(p) => pet(m, fx),
+        Scene::Gallery => {}
+        Scene::Intro if HOME_BUTTON.contains(p) => home(m, fx),
         Scene::Intro if m.dog_rect().contains(p) => pet(m, fx),
         Scene::Intro => {
             // From the start, or back where she was when the power went.
@@ -134,10 +145,31 @@ fn pet(m: &mut Model, fx: &mut Effects) {
     fx.redraw = true;
 }
 
-/// Back to the intro, as if the board had just started: the story starts
-/// from the beginning again.
+/// Opens `scene` from a tile on the menu.
+fn open(m: &mut Model, scene: Scene, fx: &mut Effects) {
+    m.go(scene);
+    fx.scene_changed = true;
+    fx.redraw = true;
+}
+
+/// Back to the menu. The story keeps its place.
+fn home(m: &mut Model, fx: &mut Effects) {
+    open(m, Scene::Menu, fx);
+}
+
+/// Back to the intro: the story starts from the beginning again ("Start
+/// again" on the celebration).
 pub(crate) fn restart(m: &mut Model, fx: &mut Effects) {
     m.go(Scene::Intro);
+    m.resume = Resume::Start;
+    fx.scene_changed = true;
+    fx.redraw = true;
+}
+
+/// Back to the menu, as if the board had just started, and the story will
+/// start from the beginning (a long press on the blue button).
+pub(crate) fn reset(m: &mut Model, fx: &mut Effects) {
+    m.go(Scene::Menu);
     m.resume = Resume::Start;
     fx.scene_changed = true;
     fx.redraw = true;
@@ -339,6 +371,7 @@ fn celebrate(m: &mut Model, fx: &mut Effects) {
 mod tests {
     use crate::common::testing::{story_state, Fake, Rig, CH0};
     use crate::gesture::Swipe;
+    use crate::menu::{Tile, HOME_BUTTON};
     use crate::save::Resume;
     use crate::state::{
         dog_rect, Scene, FLASH_MS, GIVE_UP_W, INITIAL_NO, MAX_DODGES, PET_MS, RESTART_BUTTON,
@@ -487,24 +520,108 @@ mod tests {
     }
 
     #[test]
-    fn restart_goes_back_to_the_intro_from_anywhere() {
+    fn the_long_press_goes_back_to_the_menu_from_anywhere() {
         let mut r = Rig::new();
         r.tap(1, 1);
         r.tap_rect(CH0[0]);
         let fx = update(&mut r.m, &Fake, &mut r.rng, Event::Restart);
-        assert_eq!(r.m.scene, Scene::Intro);
+        assert_eq!(r.m.scene, Scene::Menu);
         assert!(fx.scene_changed);
+        r.tap_tile(Tile::Story);
         r.play_to_question();
         let target = r.m.no_rect;
         r.tap_rect(target);
         update(&mut r.m, &Fake, &mut r.rng, Event::Restart);
-        assert_eq!(r.m.scene, Scene::Intro);
+        assert_eq!(r.m.scene, Scene::Menu);
+        r.tap_tile(Tile::Story);
         r.play_to_question();
         assert_eq!(
             (r.m.dodges, r.m.no_rect),
             (0, INITIAL_NO),
             "NO starts over too"
         );
+        r.open_home();
+        r.open_gallery();
+        r.send(Event::Restart);
+        assert_eq!(r.m.scene, Scene::Menu, "from the gallery too");
+    }
+
+    #[test]
+    fn the_menu_opens_the_story_and_the_gallery_and_empty_tiles_do_nothing() {
+        let mut r = Rig::at_menu();
+        let fx = r.tap_tile(Tile::Story);
+        assert!(fx.scene_changed && fx.redraw);
+        assert_eq!(r.m.scene, Scene::Intro);
+        r.tap_rect(HOME_BUTTON);
+        assert_eq!(r.m.scene, Scene::Menu, "the intro's Home button");
+        r.open_gallery();
+        let fx = r.tap_rect(HOME_BUTTON);
+        assert!(fx.scene_changed);
+        assert_eq!(r.m.scene, Scene::Menu, "the gallery's Home button");
+        let fx = r.tap_tile(Tile::Empty);
+        assert!(!fx.scene_changed && !fx.redraw);
+        assert!(fx.ripple.is_some(), "only a ripple");
+        assert_eq!(r.m.scene, Scene::Menu);
+    }
+
+    #[test]
+    fn going_home_keeps_the_story_where_it_was() {
+        let mut r = Rig::new();
+        r.tap(300, 30);
+        for c in CH0 {
+            r.tap_rect(c);
+        }
+        r.tap_next();
+        assert_eq!(r.m.resume, Resume::Chapter(1));
+        r.send(Event::Restart);
+        r.tap_tile(Tile::Story);
+        assert_eq!(r.m.resume, Resume::Start, "the long press forgets it");
+        r.tap(300, 30);
+        for c in CH0 {
+            r.tap_rect(c);
+        }
+        r.tap_next();
+        // Back on the intro (a power cut would do the same), Home and back.
+        r.m.go(Scene::Intro);
+        r.tap_rect(HOME_BUTTON);
+        r.tap_tile(Tile::Story);
+        assert_eq!(r.m.resume, Resume::Chapter(1), "Home does not");
+        r.tap(300, 30);
+        assert_eq!(story_state(&r.m), (1, 0, None));
+    }
+
+    #[test]
+    fn the_dog_can_be_petted_in_the_menu_and_while_it_hops_in_the_gallery() {
+        let mut r = Rig::at_menu();
+        let fx = r.tap_rect(r.m.dog_rect());
+        assert!(fx.petted && !fx.scene_changed);
+        r.open_gallery();
+        for t in [300, 1_200, 5_000] {
+            let at = r.m.now_ms + t;
+            r.tick(at);
+            let dog = r.m.dog_rect();
+            assert!(r.tap_rect(dog).petted, "at {t} ms");
+            assert_eq!(r.m.scene, Scene::Gallery);
+        }
+        let fx = r.tap(240, 120);
+        assert!(!fx.petted && !fx.scene_changed, "a tap on the train");
+    }
+
+    #[test]
+    fn the_menu_dims_and_sleeps_but_the_gallery_stays_awake() {
+        use crate::state::{Power, SLEEP_AFTER_MS};
+        let mut r = Rig::at_menu();
+        r.tick(SLEEP_AFTER_MS);
+        assert_eq!(r.m.power(r.m.now_ms), Power::Asleep);
+        let fx = r.tap_tile(Tile::Photos);
+        assert!(
+            fx.woke && !fx.scene_changed,
+            "the first touch only wakes it"
+        );
+        r.open_gallery();
+        let t = r.m.now_ms + SLEEP_AFTER_MS * 3;
+        r.tick(t);
+        assert_eq!(r.m.power(r.m.now_ms), Power::Awake);
     }
 
     #[test]

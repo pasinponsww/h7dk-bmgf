@@ -9,6 +9,10 @@ Folders other than `default/` are yours to keep private: add them to `.gitignore
 ## Format
 
 ```toml
+[menu]                       # optional: what the home menu's tiles say
+story = "Sam & Alex"        # up to 16 characters ("Our story" if left out)
+photos = "Photos"            # up to 16 characters ("Photos" if left out)
+
 [[chapter]]
 title = "The beginning"      # big title of the page
 mood = "wow"                 # optional: how the mascot dog feels on this page
@@ -59,6 +63,12 @@ secret = "up to 90 characters"   # optional: sealed with AES, only opened after
 zh = "optional"
 pinyin = "optional, together with zh"
 ```
+
+The board starts on a home menu. One tile opens the story at its "For you"
+intro, another the photo gallery, where the photos ride by on a little train.
+The gallery shows the album written with `cargo proj mbedded photos <folder>`
+if the board has one, and otherwise every photo the story itself uses (its
+chapters' and its finale's, each once, at no extra flash).
 
 `no_labels` has exactly six entries (up to 14 characters each): the NO button
 shows the first one, then the next after each jump, and the last one once it

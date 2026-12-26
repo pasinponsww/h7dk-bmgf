@@ -16,8 +16,8 @@ pub enum Event {
     Touch(TouchEvent),
     /// A finger swiped sideways across the screen and lifted.
     Swipe(Swipe),
-    /// Go back to the intro from wherever the story is (a long press on the
-    /// blue button).
+    /// Go back to the menu from wherever the board is, and start the story
+    /// from the beginning next time (a long press on the blue button).
     Restart,
 }
 

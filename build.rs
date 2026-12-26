@@ -267,8 +267,9 @@ const MAX_SLIDES: usize = 40;
 
 /// The `[[finale]]` slides: sentences, some with a photo, that play between
 /// the drawn heart and the question. A photo used on several slides is
-/// baked once.
-fn finale_code(doc: &toml::Table, dir: &Path, out: &Path) -> String {
+/// baked once. Also returns each baked photo's file and Rust name, in the
+/// order the slides first use them.
+fn finale_code(doc: &toml::Table, dir: &Path, out: &Path) -> (String, Vec<(String, String)>) {
     let slides: &[toml::Value] = doc
         .get("finale")
         .and_then(toml::Value::as_array)
@@ -280,6 +281,7 @@ fn finale_code(doc: &toml::Table, dir: &Path, out: &Path) -> String {
         ));
     }
     let mut photos: BTreeMap<String, String> = BTreeMap::new();
+    let mut order: Vec<(String, String)> = Vec::new();
     let mut statics = String::new();
     let mut rows = String::new();
     for (i, slide) in slides.iter().enumerate() {
@@ -299,6 +301,7 @@ fn finale_code(doc: &toml::Table, dir: &Path, out: &Path) -> String {
                     }
                     let ident = format!("FINALE_PHOTO_{}", photos.len() + 1);
                     statics.push_str(&bake_photo_at(dir, out, file, &label, &ident, FINALE_PX));
+                    order.push((file.to_string(), ident.clone()));
                     photos.insert(file.to_string(), ident);
                 }
                 format!("Some(&{})", photos[file])
@@ -341,9 +344,42 @@ fn finale_code(doc: &toml::Table, dir: &Path, out: &Path) -> String {
         )
         .unwrap();
     }
-    format!(
+    let code = format!(
         "{statics}/// The finale: slides between the drawn heart and the question.\npub static FINALE: [Slide; {}] = [\n{rows}];\n",
         slides.len()
+    );
+    (code, order)
+}
+
+/// The most characters on a menu tile's label.
+const MAX_TILE_LABEL: usize = 16;
+
+/// The optional `[menu]` table: what the menu's tiles say.
+fn menu_code(doc: &toml::Table) -> String {
+    let empty = toml::Table::new();
+    let menu = section(doc, "menu").unwrap_or(&empty);
+    let story = limited(menu, "story", MAX_TILE_LABEL, "[menu]").unwrap_or("Our story");
+    let photos = limited(menu, "photos", MAX_TILE_LABEL, "[menu]").unwrap_or("Photos");
+    format!(
+        "/// What the menu's tiles say.\npub static MENU: Menu = Menu {{ story: {story:?}, photos: {photos:?} }};\n"
+    )
+}
+
+/// The gallery's own photos, for when the board has no album: every photo
+/// the story already bakes in (chapters first, then the finale), each once.
+/// A file used by a chapter and the finale is shown once, from the chapter.
+fn gallery_code(chapters: &[(String, String)], finale: &[(String, String)]) -> String {
+    let mut seen = std::collections::BTreeSet::new();
+    let idents: Vec<String> = chapters
+        .iter()
+        .chain(finale)
+        .filter(|(file, _)| seen.insert(file.clone()))
+        .map(|(_, ident)| format!("&{ident}"))
+        .collect();
+    format!(
+        "/// The photos the gallery shows when the board has no album.\npub static GALLERY: [&ui::photo::Photo; {}] = [{}];\n",
+        idents.len(),
+        idents.join(", ")
     )
 }
 
@@ -780,6 +816,7 @@ fn write_story_table(root: &Path, out: &Path) {
     let baked = bake_icons(&icons, out, used);
 
     let mut photos = String::new();
+    let mut chapter_photos: Vec<(String, String)> = Vec::new();
     let mut code = String::new();
     for line in baked.values() {
         code.push_str(line);
@@ -817,6 +854,7 @@ fn write_story_table(root: &Path, out: &Path) {
             Some(file) => {
                 let ident = format!("PHOTO_{}", ci + 1);
                 photos.push_str(&bake_photo(&dir, out, file, &label, &ident));
+                chapter_photos.push((file.to_string(), ident.clone()));
                 format!("Some(&{ident})")
             }
             None => "None".to_string(),
@@ -864,7 +902,10 @@ fn write_story_table(root: &Path, out: &Path) {
     }
     writeln!(code, "];\n").unwrap();
     code.push_str(&photos);
-    code.push_str(&finale_code(&doc, &dir, out));
+    let (finale, finale_photos) = finale_code(&doc, &dir, out);
+    code.push_str(&finale);
+    code.push_str(&gallery_code(&chapter_photos, &finale_photos));
+    code.push_str(&menu_code(&doc));
     code.push_str(&ending_code(&doc));
     code.push_str(&trace_code(&doc));
     code.push_str(&secret_code(&doc));

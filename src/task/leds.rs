@@ -58,8 +58,13 @@ fn scale(v: u32, top: u8) -> u8 {
 /// brightness. Returns `(green, red)`.
 pub fn sample(scene: Scene, t_ms: u32) -> (u8, u8) {
     match scene {
-        // A slow green breath while waiting to be opened.
-        Scene::Intro => (breathe(t_ms, 3_000, FULL), 0),
+        // A slow green breath while waiting on the menu or to be opened.
+        Scene::Menu | Scene::Intro => (breathe(t_ms, 3_000, FULL), 0),
+        // Watching the photos go by: green and red breathe in turn.
+        Scene::Gallery => (
+            breathe(t_ms, 4_000, 120),
+            breathe(t_ms.wrapping_add(2_000), 4_000, 120),
+        ),
         // A calm red heartbeat while reading the story.
         Scene::Story { .. } => (0, heartbeat(t_ms, 1_200)),
         // Drawing the heart: the beat speeds up with every dot traced, over

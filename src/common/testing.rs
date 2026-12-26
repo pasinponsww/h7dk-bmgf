@@ -88,13 +88,41 @@ pub struct Rig {
 }
 
 impl Rig {
+    /// A rig on the story's intro, as if its tile had just been opened.
     pub fn new() -> Self {
         Self {
-            m: Model::new(0),
+            m: Model::on(Scene::Intro, 0),
             rng: XorShift32::new(7),
             trace: false,
             finale: false,
         }
+    }
+
+    /// A rig on the menu, as the board starts.
+    pub fn at_menu() -> Self {
+        Self {
+            m: Model::new(0),
+            ..Self::new()
+        }
+    }
+
+    /// Taps the menu's tile for `tile`.
+    pub fn tap_tile(&mut self, tile: crate::menu::Tile) -> Effects {
+        let i = crate::menu::index_of(tile).expect("the menu has that tile");
+        self.tap_rect(crate::menu::tile_rect(i))
+    }
+
+    /// Goes back to the menu from wherever the rig is.
+    pub fn open_home(&mut self) {
+        self.send(Event::Restart);
+        assert_eq!(self.m.scene, Scene::Menu);
+    }
+
+    /// From the menu, opens the gallery.
+    pub fn open_gallery(&mut self) {
+        assert_eq!(self.m.scene, Scene::Menu);
+        self.tap_tile(crate::menu::Tile::Photos);
+        assert_eq!(self.m.scene, Scene::Gallery);
     }
 
     /// A rig whose story has the heart and a three-slide finale.
@@ -147,7 +175,7 @@ impl Rig {
     /// Intro, then both chapters fully. Ends on the question screen, or on
     /// the trace game for a rig made [`Rig::with_trace`].
     pub fn play_to_question(&mut self) {
-        self.tap(10, 10);
+        self.tap(300, 30);
         self.play_to_question_from_story();
     }
 

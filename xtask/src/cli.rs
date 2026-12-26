@@ -99,7 +99,8 @@ pub enum MbeddedCmd {
     /// Show the connected board
     Detect,
     /// Turn a folder of photos into an album and write it to the board's
-    /// 64 MB flash (shown as a slideshow on the celebration screen)
+    /// 64 MB flash (shown in the gallery, and as a slideshow on the
+    /// celebration screen)
     Photos {
         /// Folder with .jpg, .jpeg or .png files (the first 64, by name)
         folder: std::path::PathBuf,

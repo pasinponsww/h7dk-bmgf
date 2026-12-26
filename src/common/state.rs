@@ -71,19 +71,31 @@ pub const TRACE_ADMIRE_MS: u32 = 1_400;
 /// objects, a white frame round a 128 x 128 photo with room for a caption.
 pub const PHOTO_CARD: Rect = Rect::new(286, 24, 144, 172);
 /// The dog sprite's size in sprite pixels (see `ui::mascot`).
-const DOG_W: i16 = 34;
-const DOG_H: i16 = 40;
+const DOG_W: i16 = ui::mascot::W as i16;
+const DOG_H: i16 = ui::mascot::H as i16;
+/// In the gallery the dog hops along the ground: the bottom of its drawing
+/// area, standing.
+pub const GALLERY_GROUND: i16 = 262;
+/// Screen pixels per sprite pixel for the dog in the gallery.
+const GALLERY_SCALE: u8 = 2;
 
 /// Where the dog sits in a scene: its top-left corner and how many screen
-/// pixels wide each sprite pixel is.
+/// pixels wide each sprite pixel is. In the gallery, where it hops about,
+/// this is where it starts.
 pub const fn dog_spot(scene: Scene) -> (i16, i16, u8) {
     match scene {
-        Scene::Intro => (40, 56, 4),
+        Scene::Menu => crate::menu::DOCK_DOG,
+        Scene::Intro => (30, 36, 4),
         Scene::Story { .. } => (74, 72, 3),
-        Scene::Trace { .. } => (28, 96, 3),
-        Scene::Finale { .. } => (14, 188, 2),
-        Scene::Question => (396, 14, 2),
-        Scene::Celebration => (36, 56, 4),
+        Scene::Trace { .. } => (21, 81, 3),
+        Scene::Finale { .. } => (9, 178, 2),
+        Scene::Question => (391, 4, 2),
+        Scene::Celebration => (26, 36, 4),
+        Scene::Gallery => (
+            40,
+            GALLERY_GROUND - DOG_H * GALLERY_SCALE as i16,
+            GALLERY_SCALE,
+        ),
     }
 }
 
@@ -104,7 +116,13 @@ pub const SLIDESHOW_CARD: Rect = Rect::new(24, 26, 144, 172);
 /// The screen the user is on.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Scene {
-    /// "For you" with an Open button.
+    /// The home menu the board starts on: tiles for the story and the
+    /// gallery (see `crate::menu`).
+    Menu,
+    /// The photo gallery: the photos ride by on a little train while the dog
+    /// hops about (see `crate::gallery`).
+    Gallery,
+    /// "For you" with an Open button: where the story starts.
     Intro,
     /// A story chapter with tappable objects.
     Story {
@@ -157,7 +175,8 @@ pub struct Model {
     /// When the chapter's polaroid came out, while it is showing.
     pub(crate) photo_ms: Option<u32>,
     /// Photos in the album loaded from the external flash (0 for none). The
-    /// celebration shows them as a slideshow.
+    /// gallery's train carries them, and the celebration shows them as a
+    /// slideshow.
     pub album: u16,
     /// Today, from the real-time clock, once it knows.
     pub today: Option<Date>,
@@ -171,10 +190,15 @@ pub struct Model {
 }
 
 impl Model {
-    /// Starts on the intro screen at the given time.
+    /// Starts on the home menu at the given time, as the board does.
     pub const fn new(now_ms: u32) -> Self {
+        Self::on(Scene::Menu, now_ms)
+    }
+
+    /// Starts on `scene` at the given time.
+    pub const fn on(scene: Scene, now_ms: u32) -> Self {
         Self {
-            scene: Scene::Intro,
+            scene,
             now_ms,
             no_rect: INITIAL_NO,
             dodges: 0,
@@ -217,7 +241,7 @@ impl Model {
             Scene::Trace { .. } | Scene::Question => self.resume = Resume::Question,
             Scene::Finale { slide } => self.resume = Resume::Finale(slide),
             Scene::Celebration => self.resume = Resume::Start,
-            Scene::Intro => {}
+            Scene::Menu | Scene::Gallery | Scene::Intro => {}
         }
         self.scene = scene;
         self.scene_start_ms = self.now_ms;
@@ -247,30 +271,53 @@ impl Model {
         (since < PET_MS).then_some(since)
     }
 
-    /// Where the dog sits right now: as [`dog_spot`] says, except on a
+    /// Where the dog sits at `t_ms`: as [`dog_spot`] says, except on a
     /// celebration with a slideshow, where it sits smaller at the corner of
-    /// the polaroid.
-    pub const fn dog_spot(&self) -> (i16, i16, u8) {
+    /// the polaroid, and in the gallery, where it hops about.
+    pub fn dog_spot_at(&self, t_ms: u32) -> (i16, i16, u8) {
         match self.scene {
-            Scene::Celebration if self.album > 0 => (150, 160, 2),
+            Scene::Celebration if self.album > 0 => (145, 150, 2),
+            Scene::Gallery => {
+                let (_, y, scale) = dog_spot(Scene::Gallery);
+                let hop = crate::gallery::hop(t_ms.wrapping_sub(self.scene_start_ms));
+                let x = i16::try_from(hop.x).unwrap_or(0);
+                let lift = i16::try_from(hop.lift).unwrap_or(0);
+                (x, y - lift, scale)
+            }
             scene => dog_spot(scene),
         }
     }
 
-    /// The part of the screen the dog covers right now. On story pages the
+    /// Where the dog sits at the latest tick.
+    pub fn dog_spot(&self) -> (i16, i16, u8) {
+        self.dog_spot_at(self.now_ms)
+    }
+
+    /// The part of the screen the dog covers at `t_ms`. On story pages the
     /// dogs are busy acting out the moment, so they cannot be petted there.
-    pub const fn dog_rect(&self) -> Rect {
+    pub fn dog_rect_at(&self, t_ms: u32) -> Rect {
         if matches!(self.scene, Scene::Story { .. }) {
             return Rect::new(0, 0, 0, 0);
         }
-        spot_rect(self.dog_spot())
+        spot_rect(self.dog_spot_at(t_ms))
+    }
+
+    /// The part of the screen the dog covers at the latest tick.
+    pub fn dog_rect(&self) -> Rect {
+        self.dog_rect_at(self.now_ms)
+    }
+
+    /// Milliseconds since the scene started, at `t_ms`.
+    pub fn since(&self, t_ms: u32) -> u32 {
+        t_ms.wrapping_sub(self.scene_start_ms)
     }
 
     /// How awake the screen should be at `now_ms`. Only the waiting scenes
-    /// (the intro and the celebration) ever dim or sleep: never the story,
-    /// the heart or the question.
+    /// (the menu, the intro and the celebration) ever dim or sleep: never
+    /// the story, the heart or the question, nor the gallery, which is for
+    /// watching.
     pub fn power(&self, now_ms: u32) -> Power {
-        if !matches!(self.scene, Scene::Intro | Scene::Celebration) {
+        if !matches!(self.scene, Scene::Menu | Scene::Intro | Scene::Celebration) {
             return Power::Awake;
         }
         match now_ms.wrapping_sub(self.last_touch_ms) {

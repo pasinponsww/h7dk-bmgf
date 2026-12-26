@@ -48,9 +48,15 @@ fn center(r: Rect) -> Point {
 
 /// The tap that moves the story one step forward. A short press of the blue
 /// button is a shortcut for the touchscreen: it taps whatever is next (the
-/// intro, the next object, the Next button, YES, or Start again).
+/// story's tile on the menu, the intro, the next object, the Next button,
+/// YES, or Start again; in the gallery, Home).
 fn next_tap(model: &Model, story: &Content) -> Point {
     match model.scene {
+        Scene::Menu => {
+            let tile = app::menu::index_of(app::menu::Tile::Story).unwrap_or(0);
+            center(app::menu::tile_rect(tile))
+        }
+        Scene::Gallery => center(app::menu::HOME_BUTTON),
         Scene::Intro => Point::new(240, 136),
         Scene::Story { chapter, found, .. } => {
             let ch = usize::from(chapter);
@@ -75,6 +81,8 @@ fn next_tap(model: &Model, story: &Content) -> Point {
 
 fn log_scene(model: &Model) {
     match model.scene {
+        Scene::Menu => defmt::info!("scene: menu"),
+        Scene::Gallery => defmt::info!("scene: gallery, {} album photos", model.album),
         Scene::Intro => defmt::info!("scene: intro"),
         Scene::Story { chapter, found, .. } => {
             defmt::info!(

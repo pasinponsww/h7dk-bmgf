@@ -56,21 +56,29 @@ pub const HEART: Rgb565 = rgb(0xE0, 0x45, 0x7A);
 
 /// 8-bit RGB of a mascot sprite character, or `None` for a transparent cell.
 ///
-/// K outline, W white fur, S fur shade, D deep shade and collar tag, P inner
-/// ear, Q inner ear shade, E eye, N nose, T tongue, B blush, H heart and collar.
+/// K outline, W white fur, S fur shade, D deep shade, k soft line (toes), P
+/// inner ear, Q inner ear shade, E eye, e the eye's softer bottom, N nose, T
+/// tongue, t tongue shade, B blush, H heart and collar, h collar shade, V
+/// gold tag, v gold tag shade.
 pub const fn mascot_rgb(c: u8) -> Option<[u8; 3]> {
     match c {
         b'K' => Some([0x3B, 0x3F, 0x4A]),
         b'W' => Some([0xFF, 0xFF, 0xFF]),
         b'S' => Some([0xE2, 0xE5, 0xEE]),
         b'D' => Some([0xC3, 0xC9, 0xD6]),
+        b'k' => Some([0x9A, 0xA0, 0xAE]),
         b'P' => Some([0xFF, 0xB6, 0xC8]),
         b'Q' => Some([0xF0, 0x98, 0xB0]),
         b'E' => Some([0x23, 0x25, 0x2E]),
+        b'e' => Some([0x4E, 0x55, 0x70]),
         b'N' => Some([0x2B, 0x2D, 0x36]),
         b'T' => Some([0xE5, 0x70, 0x8F]),
+        b't' => Some([0xC4, 0x4E, 0x70]),
         b'B' => Some([0xFF, 0xA6, 0xBA]),
         b'H' => Some([0xE0, 0x45, 0x7A]),
+        b'h' => Some([0xB5, 0x2E, 0x5C]),
+        b'V' => Some([0xF6, 0xC3, 0x5B]),
+        b'v' => Some([0xD0, 0x93, 0x2E]),
         _ => None,
     }
 }
@@ -141,7 +149,7 @@ mod tests {
 
     #[test]
     fn mascot_characters_have_colors_and_dots_are_transparent() {
-        for c in *b"KWSDPQENTBH" {
+        for c in *b"KWSDkPQEeNTtBHhVv" {
             assert!(mascot_color(c).is_some(), "{}", char::from(c));
         }
         assert_eq!(mascot_color(b'.'), None);

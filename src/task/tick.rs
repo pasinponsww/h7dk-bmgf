@@ -1,4 +1,5 @@
-//! The clock task: idle hints, the "Next" unlock, and the auto-restart.
+//! The clock task: idle hints, the "Next" unlock, and going home to the
+//! menu once the celebration has been left alone.
 
 use crate::event::Effects;
 use crate::state::{
@@ -55,12 +56,12 @@ pub(crate) fn on_tick<S: Story>(m: &mut Model, story: &S, fx: &mut Effects) {
         }
         Scene::Celebration => {
             if idle > IDLE_RESET_MS {
-                m.go(Scene::Intro);
+                m.go(Scene::Menu);
                 fx.scene_changed = true;
                 fx.redraw = true;
             }
         }
-        Scene::Intro | Scene::Question => {}
+        Scene::Menu | Scene::Gallery | Scene::Intro | Scene::Question => {}
     }
 }
 
@@ -110,7 +111,7 @@ mod tests {
     }
 
     #[test]
-    fn celebration_returns_to_the_intro_after_a_minute_idle() {
+    fn celebration_goes_home_to_the_menu_after_a_minute_idle() {
         let mut r = Rig::new();
         r.play_to_question();
         let yes = r.m.yes_rect();
@@ -119,7 +120,19 @@ mod tests {
         r.tick(IDLE_RESET_MS - 1);
         assert_eq!(r.m.scene, Scene::Celebration);
         let fx = r.tick(IDLE_RESET_MS + 1);
-        assert_eq!(r.m.scene, Scene::Intro);
+        assert_eq!(r.m.scene, Scene::Menu);
         assert!(fx.scene_changed);
+    }
+
+    #[test]
+    fn the_menu_and_the_gallery_never_nudge_or_move_on_by_themselves() {
+        let mut r = Rig::at_menu();
+        assert_eq!(r.tick(60_000).nudge, None);
+        assert_eq!(r.m.scene, Scene::Menu);
+        r.open_gallery();
+        let t = r.m.now_ms + 600_000;
+        let fx = r.tick(t);
+        assert!(fx.nudge.is_none() && !fx.scene_changed);
+        assert_eq!(r.m.scene, Scene::Gallery);
     }
 }
